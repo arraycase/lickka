@@ -1,0 +1,407 @@
+import { useEffect, useState } from "react";
+import { api, type App } from "../api";
+import { useApi } from "../hooks";
+import { useTaxonomy } from "../taxonomy";
+import { ImageIcon } from "./icons";
+import { Button, Dialog, Segmented, Tabs, cx, toast } from "./ui";
+
+type Tab = "website" | "image" | "upload";
+
+const parseUrls = (s: string) =>
+  s
+    .split(/\s+/)
+    .map((u) => u.trim())
+    .filter((u) => u && !u.startsWith("#"));
+
+const field = "w-full rounded-xl bg-surface px-3.5 text-[14px] outline-none ring-ink/10 placeholder:text-faint focus:bg-white focus:ring-2";
+const labelCls = "mb-1.5 block text-[13px] font-medium";
+
+export function AddDialog({ open, onClose, defaultApp }: { open: boolean; onClose: () => void; defaultApp?: App | null }) {
+  const [tab, setTab] = useState<Tab>("website");
+  useEffect(() => {
+    if (open && defaultApp && defaultApp.platform !== "web") setTab("upload");
+  }, [open]);
+  return (
+    <Dialog open={open} onClose={onClose} width={640}>
+      <div className="px-7 pb-2 pt-6">
+        <div className="text-[20px] font-semibold tracking-tight">Add references</div>
+        <p className="mt-1 text-[13px] text-muted">Only the URLs and files you give here are captured. Work runs in the background.</p>
+        <Tabs
+          className="mt-4 border-b border-line"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "website", label: "Website" },
+            { value: "image", label: "Image URLs" },
+            { value: "upload", label: "Upload screenshots" },
+          ]}
+        />
+      </div>
+      <div className="px-7 pb-7 pt-4">
+        {tab === "website" && <WebsiteForm onDone={onClose} defaultApp={defaultApp} />}
+        {tab === "image" && <ImageForm onDone={onClose} />}
+        {tab === "upload" && <UploadForm onDone={onClose} defaultApp={defaultApp} />}
+      </div>
+    </Dialog>
+  );
+}
+
+function FlowFields({
+  on,
+  setOn,
+  name,
+  setName,
+  type,
+  setType,
+  hint,
+}: {
+  on: boolean;
+  setOn: (v: boolean) => void;
+  name: string;
+  setName: (v: string) => void;
+  type: string;
+  setType: (v: string) => void;
+  hint: string;
+}) {
+  const tax = useTaxonomy();
+  return (
+    <div className="rounded-2xl bg-surface p-4">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span>
+          <span className="block text-[13px] font-medium">Save as a flow</span>
+          <span className="block text-xs text-muted">{hint}</span>
+        </span>
+        <Switch on={on} onChange={setOn} />
+      </label>
+      {on && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Flow name, e.g. Signup" className={cx(field, "h-10 bg-white")} />
+          <select value={type} onChange={(e) => setType(e.target.value)} className={cx(field, "h-10 bg-white")}>
+            <option value="">Flow type…</option>
+            {tax?.flowTypes.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.items.map((i) => (
+                  <option key={i.slug} value={i.slug}>
+                    {i.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      className={cx("relative h-6 w-10 shrink-0 rounded-full transition-colors", on ? "bg-ink" : "bg-line-2")}
+    >
+      <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", on ? "left-[18px]" : "left-0.5")} />
+    </button>
+  );
+}
+
+function WebsiteForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: App | null }) {
+  const [urls, setUrls] = useState(defaultApp?.platform === "web" && defaultApp.url ? defaultApp.url : "");
+  const [viewports, setViewports] = useState<string[]>(["desktop", "mobile"]);
+  const [scheme, setScheme] = useState<"light" | "dark" | "both">("light");
+  const [asFlow, setAsFlow] = useState(false);
+  const [flowName, setFlowName] = useState("");
+  const [flowType, setFlowType] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = parseUrls(urls);
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await api("/api/captures", {
+            method: "POST",
+            body: JSON.stringify({
+              kind: "website",
+              urls: list,
+              viewports,
+              colorScheme: scheme,
+              ...(asFlow && flowName.trim() ? { flowName: flowName.trim(), flowType: flowType || undefined } : {}),
+            }),
+          });
+          toast(`Capturing ${list.length} page${list.length === 1 ? "" : "s"} — see Activity`);
+          window.dispatchEvent(new Event("jobs-changed"));
+          onDone();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div>
+        <label className={labelCls}>Page URLs — one per line</label>
+        <textarea
+          value={urls}
+          onChange={(e) => setUrls(e.target.value)}
+          className={cx(field, "h-32 resize-none py-3 font-mono text-[13px]")}
+          placeholder={"https://linear.app\nhttps://stripe.com/pricing"}
+        />
+      </div>
+      <div className="flex flex-wrap items-end gap-6">
+        <div>
+          <div className={labelCls}>Devices</div>
+          <div className="flex gap-1.5">
+            {[
+              ["desktop", "Desktop"],
+              ["tablet", "iPad"],
+              ["mobile", "iPhone"],
+            ].map(([v, l]) => {
+              const on = viewports.includes(v);
+              return (
+                <button
+                  type="button"
+                  key={v}
+                  onClick={() => setViewports((p) => (on ? p.filter((x) => x !== v) : [...p, v]))}
+                  className={cx("h-9 rounded-full px-3.5 text-[13px] font-medium", on ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-2")}
+                >
+                  {l}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <div className={labelCls}>Appearance</div>
+          <Segmented
+            value={scheme}
+            onChange={setScheme}
+            options={[
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+              { value: "both", label: "Both" },
+            ]}
+          />
+        </div>
+      </div>
+      <div className="text-xs text-muted">Desktop 1440 pt @1x · iPad Pro 11 @2x · iPhone 15 Pro 393 pt @3x</div>
+      {list.length > 1 && (
+        <FlowFields
+          on={asFlow}
+          setOn={setAsFlow}
+          name={flowName}
+          setName={setFlowName}
+          type={flowType}
+          setType={setFlowType}
+          hint="Keep these pages in order as one journey (e.g. pricing → signup → onboarding)."
+        />
+      )}
+      <div className="flex justify-end">
+        <Button variant="primary" size="lg" disabled={!list.length || !viewports.length || busy || (asFlow && !flowName.trim())}>
+          Capture {list.length > 0 ? list.length : ""} page{list.length === 1 ? "" : "s"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const PLATFORM_OPTIONS = [
+  { value: "ios", label: "iOS" },
+  { value: "android", label: "Android" },
+  { value: "web", label: "Web" },
+  { value: "unknown", label: "Other" },
+];
+
+function ImageForm({ onDone }: { onDone: () => void }) {
+  const [urls, setUrls] = useState("");
+  const [allImages, setAllImages] = useState(false);
+  const [fidelity, setFidelity] = useState("inspiration");
+  const [platform, setPlatform] = useState("ios");
+  const [busy, setBusy] = useState(false);
+  const list = parseUrls(urls);
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await api("/api/captures", { method: "POST", body: JSON.stringify({ kind: "image", urls: list, allImages, fidelity, platform }) });
+          toast(`Importing ${list.length} URL${list.length === 1 ? "" : "s"} — see Activity`);
+          window.dispatchEvent(new Event("jobs-changed"));
+          onDone();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div>
+        <label className={labelCls}>Image or page URLs — one per line</label>
+        <textarea
+          value={urls}
+          onChange={(e) => setUrls(e.target.value)}
+          className={cx(field, "h-32 resize-none py-3 font-mono text-[13px]")}
+          placeholder={"https://dribbble.com/shots/…\nhttps://www.pinterest.com/pin/…\nhttps://cdn.example.com/screen.png"}
+        />
+        <p className="mt-1.5 text-xs text-muted">
+          Pinterest, Dribbble and Behance images are upgraded to the largest size. For pages behind a login, run{" "}
+          <code className="rounded bg-surface px-1">pnpm cli login &lt;site&gt;</code> once.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-end gap-6">
+        <div>
+          <div className={labelCls}>Platform</div>
+          <Segmented value={platform} onChange={setPlatform} options={PLATFORM_OPTIONS} />
+        </div>
+        <div>
+          <div className={labelCls}>Fidelity</div>
+          <Segmented
+            value={fidelity}
+            onChange={setFidelity}
+            options={[
+              { value: "inspiration", label: "Inspiration" },
+              { value: "real-device", label: "Real screenshot" },
+            ]}
+          />
+        </div>
+      </div>
+      <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+        <input type="checkbox" checked={allImages} onChange={(e) => setAllImages(e.target.checked)} className="h-4 w-4 accent-black" />
+        Import every large image on each page (e.g. a whole Dribbble shot or Behance project)
+      </label>
+      <div className="flex justify-end">
+        <Button variant="primary" size="lg" disabled={!list.length || busy}>
+          Import {list.length > 0 ? list.length : ""} URL{list.length === 1 ? "" : "s"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: App | null }) {
+  const tax = useTaxonomy();
+  const { data: apps } = useApi<{ apps: App[] }>("/api/apps?limit=200&sort=name");
+  const [files, setFiles] = useState<File[]>([]);
+  const [name, setName] = useState(defaultApp?.name ?? "");
+  const [platform, setPlatform] = useState(defaultApp?.platform && defaultApp.platform !== "unknown" ? defaultApp.platform : "ios");
+  const [category, setCategory] = useState(defaultApp?.category ?? "");
+  const [fidelity, setFidelity] = useState("real-device");
+  const [asFlow, setAsFlow] = useState(false);
+  const [flowName, setFlowName] = useState("");
+  const [flowType, setFlowType] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const existing = apps?.apps.find((a) => a.name.toLowerCase() === name.trim().toLowerCase() && a.platform === platform);
+
+  const add = (list: FileList | File[]) =>
+    setFiles((p) => [...p, ...Array.from(list).filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|heic|avif)$/i.test(f.name))]);
+
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          const fd = new FormData();
+          [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).forEach((f) => fd.append("files", f));
+          fd.set("fidelity", fidelity);
+          fd.set("platform", platform);
+          if (name.trim()) fd.set("name", name.trim());
+          if (category) fd.set("category", category);
+          if (asFlow && flowName.trim()) {
+            fd.set("flowName", flowName.trim());
+            if (flowType) fd.set("flowType", flowType);
+          }
+          await api("/api/uploads", { method: "POST", body: fd });
+          toast(`Uploading ${files.length} screenshot${files.length === 1 ? "" : "s"} — see Activity`);
+          window.dispatchEvent(new Event("jobs-changed"));
+          onDone();
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label
+        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          add(e.dataTransfer.files);
+        }}
+        className={cx(
+          "flex h-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed text-center transition-colors",
+          drag ? "border-ink bg-surface" : "border-line-2 hover:bg-hover",
+        )}
+      >
+        <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => e.target.files && add(e.target.files)} />
+        <ImageIcon className="text-muted" />
+        <div className="text-[14px] font-medium">{files.length ? `${files.length} screenshot${files.length === 1 ? "" : "s"} selected` : "Drop screenshots or click to choose"}</div>
+        <div className="text-xs text-muted">PNG, JPG, WebP — device screenshots keep exact sizes (@2x/@3x detected)</div>
+      </label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>App name</label>
+          <input
+            list="app-names"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Revolut"
+            className={cx(field, "h-10")}
+          />
+          <datalist id="app-names">
+            {apps?.apps.map((a) => (
+              <option key={a.id} value={a.name} />
+            ))}
+          </datalist>
+          <div className="mt-1 text-xs text-muted">{existing ? "Adds a new version to this app" : name.trim() ? "Creates a new app" : ""}</div>
+        </div>
+        <div>
+          <label className={labelCls}>Category</label>
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={cx(field, "h-10")}>
+            <option value="">{existing?.category ?? "Auto (Claude) / none"}</option>
+            {tax?.categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-6">
+        <div>
+          <div className={labelCls}>Platform</div>
+          <Segmented value={platform} onChange={setPlatform} options={PLATFORM_OPTIONS} />
+        </div>
+        <div>
+          <div className={labelCls}>Fidelity</div>
+          <Segmented
+            value={fidelity}
+            onChange={setFidelity}
+            options={[
+              { value: "real-device", label: "Device screenshot" },
+              { value: "design-file", label: "Design file" },
+              { value: "inspiration", label: "Inspiration" },
+            ]}
+          />
+        </div>
+      </div>
+      {files.length > 1 && (
+        <FlowFields
+          on={asFlow}
+          setOn={setAsFlow}
+          name={flowName}
+          setName={setFlowName}
+          type={flowType}
+          setType={setFlowType}
+          hint="Screens are ordered by file name (1.png, 2.png …)."
+        />
+      )}
+      <div className="flex justify-end">
+        <Button variant="primary" size="lg" disabled={!files.length || busy || (asFlow && !flowName.trim())}>
+          Upload {files.length > 0 ? files.length : ""} screenshot{files.length === 1 ? "" : "s"}
+        </Button>
+      </div>
+    </form>
+  );
+}

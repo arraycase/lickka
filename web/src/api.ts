@@ -41,6 +41,7 @@ export interface Item {
   hasEmbedding: boolean;
   sourceName?: string;
   sourceUrl?: string | null;
+  sourceIconUrl?: string | null;
   similarity?: number;
 }
 
@@ -52,11 +53,39 @@ export interface Source {
   url: string | null;
   domain: string | null;
   fidelity: string;
+  category: string | null;
+  tagline: string | null;
+  iconKey: string | null;
+  iconUrl?: string | null;
   meta: Record<string, any>;
   createdAt: string;
-  screens?: number;
-  total?: number;
-  coverUrl?: string | null;
+}
+
+export interface Preview {
+  id: string;
+  thumbUrl: string | null;
+  previewUrl: string | null;
+  width: number | null;
+  height: number | null;
+  scale: number;
+  tags: string[];
+}
+
+export interface App extends Source {
+  iconUrl: string | null;
+  screens: number;
+  elements: number;
+  flowCount: number;
+  lastCapturedAt: string | null;
+  previews: Preview[];
+}
+
+export interface AppDetail {
+  app: App;
+  versions: Array<{ version: string; screens: number; elements: number }>;
+  devices: Array<{ device: string; count: number }>;
+  tokens: Record<string, any> | null;
+  tokensScreenId: string | null;
 }
 
 export interface Capture {
@@ -78,6 +107,27 @@ export interface ItemDetail {
   sections: Item[];
   components: Item[];
   collections: Array<{ id: string; name: string }>;
+  flows: Array<{ id: string; name: string; type: string | null; position: number }>;
+}
+
+export interface FlowSummary {
+  id: string;
+  sourceId: string;
+  type: string | null;
+  name: string;
+  description: string | null;
+  platform: string;
+  createdAt: string;
+  sourceName: string;
+  sourceIconUrl: string | null;
+  steps: number;
+  previews: Preview[];
+}
+
+export interface FlowDetail {
+  flow: { id: string; sourceId: string; type: string | null; name: string; description: string | null; platform: string; createdAt: string };
+  source: Source & { iconUrl: string | null };
+  steps: Array<{ position: number; action: string | null; item: Item }>;
 }
 
 export interface Collection {
@@ -86,6 +136,7 @@ export interface Collection {
   description: string | null;
   count: number;
   coverUrl: string | null;
+  coverUrls: string[];
   createdAt: string;
 }
 
@@ -103,14 +154,36 @@ export interface Job {
   finishedAt: string | null;
 }
 
+export interface Entry {
+  slug: string;
+  label: string;
+}
+export interface Group {
+  group: string;
+  items: Entry[];
+}
+
 export interface Taxonomy {
   platforms: string[];
   fidelities: string[];
   kinds: string[];
-  screenTypes: string[];
+  categories: string[];
+  screenPatterns: Group[];
+  uiElements: Group[];
+  flowTypes: Group[];
   sectionTypes: string[];
   componentTypes: string[];
   styleTags: string[];
+}
+
+export type Facets = Record<"pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style", Record<string, number>>;
+
+export interface Suggestions {
+  apps: Array<{ id: string; name: string; platform: string; category: string | null; iconUrl: string | null }>;
+  patterns: Array<Entry & { group: string; count: number }>;
+  elements: Array<Entry & { group: string; count: number }>;
+  flows: Array<Entry & { group: string; count: number }>;
+  categories: Array<{ label: string; count: number }>;
 }
 
 const TOKEN_KEY = "design-library-token";
@@ -118,7 +191,10 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? "";
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }

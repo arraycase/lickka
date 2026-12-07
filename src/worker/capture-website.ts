@@ -1,5 +1,6 @@
 import { getDb } from "../db/client.js";
-import { captures } from "../db/schema.js";
+import { eq } from "drizzle-orm";
+import { captures, flowSteps, sources } from "../db/schema.js";
 import { enqueue, type CaptureWebsitePayload } from "../jobs.js";
 import { newId } from "../lib/ids.js";
 import {
@@ -13,7 +14,10 @@ import {
   type ViewportName,
 } from "./browser.js";
 import { crop, imageInfo } from "./image.js";
+import { fetchIcon } from "./icon.js";
 import { createItemFromImage, domainOf, toPixels, upsertSource } from "./pipeline.js";
+import { normaliseUrl } from "../lib/sources.js";
+import { getStorage } from "../storage/index.js";
 
 export interface CaptureResult {
   sourceId: string;
@@ -55,7 +59,8 @@ export async function captureWebsite(
         await page.waitForTimeout(400);
 
         const extract = await extractPage(page, { maxHeight, maxComponents: p.extractComponents === false ? 0 : 60 });
-        const pageHeight = Math.min(extract.docHeight, maxHeight);
+        // At least one full viewport: a short page still shows the whole device screen.
+        const pageHeight = Math.min(Math.max(extract.docHeight, VIEWPORTS[vp].viewport.height), maxHeight);
         // Clip to the device width (what the device shows), even if content overflows sideways.
         const clipWidth = Math.min(extract.viewport.w, VIEWPORTS[vp].viewport.width);
         const png = await page.screenshot({
@@ -69,13 +74,14 @@ export async function captureWebsite(
 
         sourceId ??= await upsertSource({
           kind: "website",
-          name: siteName(extract.title, domain),
+          name: siteName(extract.title, domain, new URL(extract.url).pathname.replace(/\/$/, "") === ""),
           url: new URL(url).origin,
           domain,
           platform: "web",
           fidelity: "real-device",
           meta: { description: extract.meta.description, themeColor: extract.meta.themeColor },
         });
+        await fillSourceDetails(sourceId, extract, domain, () => fetchIcon(context.request, extract.meta.icons, new URL(extract.url).origin));
 
         const captureId = newId("cap");
         await db.insert(captures).values({
@@ -90,7 +96,9 @@ export async function captureWebsite(
           meta: { title: extract.title, docHeight: extract.docHeight, truncated: extract.docHeight > maxHeight },
         });
 
+        const deviceTags = [vp === "desktop" ? "desktop" : vp === "tablet" ? "tablet" : "mobile-web", scheme];
         const common = {
+          tags: deviceTags,
           sourceId,
           captureId,
           platform: "web",
@@ -102,12 +110,14 @@ export async function captureWebsite(
           ...common,
           kind: "screen",
           title: extract.title || domain,
-          tags: [vp === "desktop" ? "desktop" : vp === "tablet" ? "tablet" : "mobile-web", scheme],
+          tags: deviceTags,
           tokens: { ...extract.tokens, meta: extract.meta, viewport: extract.viewport, deviceScaleFactor: dsf },
           textContent: extract.text,
           status: "pending",
         });
         screens.push(screenId);
+        const flowId = p.flow?.ids[`${vp}:${scheme}`];
+        if (flowId) await db.insert(flowSteps).values({ flowId, itemId: screenId, position: p.flow!.position }).onConflictDoNothing();
 
         const info = await imageInfo(png);
         let pos = 0;
@@ -156,12 +166,46 @@ export async function captureWebsite(
   return { sourceId: sourceId!, screens };
 }
 
-export function normaliseUrl(input: string): string {
-  const s = input.trim();
-  return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+export { normaliseUrl } from "../lib/sources.js";
+
+/** Sets the app name, tagline and icon on a source the first time we learn them. */
+async function fillSourceDetails(
+  sourceId: string,
+  extract: { title: string; url: string; meta: { description: string | null; siteName: string | null } },
+  domain: string,
+  getIcon: () => Promise<Buffer | null>,
+) {
+  const db = await getDb();
+  const [src] = await db.select().from(sources).where(eq(sources.id, sourceId));
+  if (!src) return;
+  const patch: Partial<typeof sources.$inferInsert> = {};
+  // Name priority: user edit > og:site_name > home page title > brand part of a sub-page title.
+  const rank = { user: 4, site: 3, root: 2, page: 1, none: 0 } as const;
+  const meta = (src.meta ?? {}) as { nameFrom?: keyof typeof rank };
+  const current = rank[meta.nameFrom ?? (src.name === domain ? "none" : "page")];
+  const isRoot = new URL(extract.url).pathname.replace(/\/$/, "") === "";
+  const candidate = extract.meta.siteName?.trim()
+    ? { name: extract.meta.siteName.trim(), from: "site" as const }
+    : { name: siteName(extract.title, domain, isRoot), from: isRoot ? ("root" as const) : ("page" as const) };
+  if (candidate.name !== domain && rank[candidate.from] > current) {
+    patch.name = candidate.name;
+    patch.meta = { ...src.meta, nameFrom: candidate.from };
+  }
+  if (!src.tagline && extract.meta.description) patch.tagline = extract.meta.description.trim().slice(0, 160);
+  if (!src.iconKey) {
+    const icon = await getIcon().catch(() => null);
+    if (icon) {
+      const key = `sources/${sourceId}/icon.png`;
+      await getStorage().put(key, icon, "image/png");
+      patch.iconKey = key;
+    }
+  }
+  if (Object.keys(patch).length) await db.update(sources).set({ ...patch, updatedAt: new Date() }).where(eq(sources.id, sourceId));
 }
 
-function siteName(title: string, domain: string): string {
-  const t = (title || "").split(/\s[|–—-]\s/)[0].trim();
+/** "Orbit — Analytics for teams" → "Orbit" on the home page; "Sign up — Orbit" → "Orbit" elsewhere. */
+function siteName(title: string, domain: string, isRoot = true): string {
+  const parts = (title || "").split(/\s[|–—-]\s|\s·\s/).map((t) => t.trim()).filter(Boolean);
+  const t = parts.length > 1 ? (isRoot ? parts[0] : parts[parts.length - 1]) : isRoot ? parts[0] : "";
   return t && t.length <= 60 ? t : domain;
 }

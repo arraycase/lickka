@@ -2,6 +2,22 @@
 
 A private design reference library, in the spirit of Refero and Mobbin, built for one team.
 
+The web app follows Mobbin's structure:
+
+- **Apps** (iOS / Android) and **Sites** (web). Each one has an icon, a category and a tagline.
+- **Versions**: every capture or upload date is a version of the app.
+- **Screens**, tagged with **screen patterns** (Login, Onboarding, Checkout, Pricing…) and the **UI elements** they contain.
+- **UI Elements**: the sections and components cut out of each screen.
+- **Flows**: ordered screen sequences such as "Creating an account", with a note on each step.
+
+Browsing works the same way as on Mobbin:
+
+- Pick a platform, then the Apps / Screens / UI Elements / Flows tabs.
+- The Filter dialog has grouped checkboxes with counts.
+- Search with ⌘K (or Ctrl+K or `/`).
+- Clicking a screen opens it in a modal: arrow keys step through screens, and boxes are drawn over its sections and components. The modal also shows its CSS, design tokens and similar screens.
+- Collections hold the screens and elements you save.
+
 - **Capture websites** with Playwright at desktop, iPad and iPhone sizes, in light and dark mode. Each capture is a full-page screenshot that is split into **sections** (hero, pricing, FAQ…) and **components** (buttons, cards, inputs…), with their real CSS, sizes, colours and the page's design tokens (CSS variables, type scale, radii, shadows).
 - **Import images** from URLs you choose (Pinterest pins, Dribbble shots, Behance projects, direct image links). The importer finds the largest original. You can also upload your own designs or real device screenshots.
 - **Tag and describe** every screen with Claude (optional). It names the screen type, patterns, style and quality. For uploaded screenshots it also finds component boxes.
@@ -48,7 +64,15 @@ For Claude tagging, copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY`. W
 
 ### Adding references
 
-Open **+ Add references** in the web app, or use the CLI (stop `pnpm start` first: the local database allows one process at a time):
+Open **Add** in the web app. It has three tabs:
+
+- **Website**: page URLs, devices and light/dark. Tick "Save as a flow" to keep the pages in order as one flow per device.
+- **Image URLs**: Pinterest, Dribbble and similar.
+- **Upload screenshots**: give an app name, platform and category. Uploading again under the same app name adds a new version. Tick "Save as a flow" to keep the files in name order as a flow.
+
+On an app's page, **Create flow** lets you pick screens in order to build a flow by hand.
+
+You can also use the CLI (stop `pnpm start` first: the local database allows one process at a time):
 
 ```bash
 pnpm cli capture https://linear.app https://stripe.com/pricing --viewports desktop,mobile --scheme both
@@ -102,11 +126,12 @@ The **Connect** page in the web app shows the exact URL and a JSON config for ot
 
 | tool | what it does |
 |---|---|
-| `search_designs` | text and visual search with filters (kind, platform, type, fidelity, style) |
-| `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections and components |
+| `search_designs` | text and visual search with filters (kind, platform, screen pattern, UI element, app category, fidelity, style) |
+| `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections, components, its app and the flows it is in |
 | `find_similar` | visually similar items |
-| `list_sources` / `get_source` | captured sites and apps, with design tokens and CSS variables |
-| `capture` | queue a website capture or image import |
+| `list_apps` / `get_app` | apps and sites with category, versions, screens, flows and design tokens / CSS variables |
+| `list_flows` / `get_flow` | flows (onboarding, checkout…) and their ordered steps, with step images |
+| `capture` | queue a website capture (optionally as a named flow) or image import |
 | `job_status` | progress of queued captures |
 | `list_collections` / `save_to_collection` | organise references (a collection is created on first use) |
 | `library_overview` | counts and facets, so an agent knows what is there |
@@ -164,12 +189,15 @@ src/
   db/                 Drizzle schema + client (PGlite locally, node-postgres in cloud)
   storage/            local disk or R2
   jobs.ts             Postgres job queue (FOR UPDATE SKIP LOCKED)
-  queries.ts          search, items, sources, collections
+  taxonomy.ts         Mobbin-style vocabularies: app categories, screen patterns, UI elements, flow types
+  queries.ts          search, items, collections
+  library.ts          apps (with versions and previews), flows, facets, search suggestions
+  captures.ts         queue website captures, optionally as flows
   server/app.ts       Hono REST API + /mcp + /files
   server/mcp.ts       MCP tools
   worker/             capture-website, import-image, enrich (Claude), embed (CLIP), image utils
   cli.ts, start.ts    CLI and local server entry points
-web/                  React + Tailwind web app
+web/                  React + Tailwind web app (pages/: Browse, AppPage, FlowPage, Collections, Activity, Connect)
 netlify/functions/    Netlify entry (same Hono app)
 drizzle/              SQL migrations
 test/                 unit tests + a fixture site

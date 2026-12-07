@@ -1,6 +1,7 @@
 import os from "node:os";
 import { config } from "../config.js";
-import type { Job } from "../db/schema.js";
+import { getDb } from "../db/client.js";
+import { flowSteps, type Job } from "../db/schema.js";
 import {
   claimNext,
   completeJob,
@@ -41,9 +42,15 @@ async function processUpload(p: ProcessUploadPayload) {
   const storage = getStorage();
   const file = await storage.get(p.key);
   if (!file) throw new Error("Uploaded file not found: " + p.key);
+  const addToFlow = async (itemId: string) => {
+    if (!p.flowId) return;
+    const db = await getDb();
+    await db.insert(flowSteps).values({ flowId: p.flowId, itemId, position: p.position ?? 0 }).onConflictDoNothing();
+  };
   const dup = await findDuplicate(file.body);
   if (dup) {
     await storage.delete(p.key);
+    await addToFlow(dup);
     return { duplicateOf: dup };
   }
   const info = await imageInfo(file.body);
@@ -57,6 +64,7 @@ async function processUpload(p: ProcessUploadPayload) {
     status: "pending",
   });
   await storage.delete(p.key);
+  await addToFlow(id);
   await enqueue("enrich", { itemId: id });
   return { itemId: id };
 }

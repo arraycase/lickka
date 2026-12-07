@@ -24,8 +24,22 @@ import { contentTypeFor, getStorage } from "../storage/index.js";
 import * as taxonomy from "../taxonomy.js";
 import { getDb } from "../db/client.js";
 import { items, sources } from "../db/schema.js";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createMcpServer, type McpDeps } from "./mcp.js";
+import {
+  createFlow,
+  deleteFlow,
+  facets,
+  getApp,
+  getFlow,
+  listApps,
+  listFlows,
+  setAppIcon,
+  suggest,
+  updateApp,
+  updateFlow,
+} from "../library.js";
+import { queueCaptures, type CaptureRequest } from "../captures.js";
 
 export interface AppDeps extends McpDeps {}
 
@@ -61,7 +75,10 @@ export function createApp(deps: AppDeps = {}) {
       platforms: taxonomy.PLATFORMS,
       fidelities: taxonomy.FIDELITIES,
       kinds: taxonomy.ITEM_KINDS,
-      screenTypes: taxonomy.SCREEN_TYPES,
+      categories: taxonomy.APP_CATEGORIES,
+      screenPatterns: taxonomy.SCREEN_PATTERN_GROUPS,
+      uiElements: taxonomy.UI_ELEMENT_GROUPS,
+      flowTypes: taxonomy.FLOW_GROUPS,
       sectionTypes: taxonomy.SECTION_TYPES,
       componentTypes: taxonomy.COMPONENT_TYPES,
       styleTags: taxonomy.STYLE_TAGS,
@@ -84,6 +101,13 @@ export function createApp(deps: AppDeps = {}) {
         collectionId: q.collection,
         parentId: q.parent,
         status: q.status,
+        pattern: q.pattern,
+        element: q.element,
+        tag: q.tag,
+        category: q.category,
+        captureId: q.capture,
+        version: q.version,
+        sort: q.sort as "latest" | "oldest" | "quality" | "position" | undefined,
         embedding,
         limit: q.limit ? Number(q.limit) : undefined,
         offset: q.offset ? Number(q.offset) : undefined,
@@ -136,30 +160,98 @@ export function createApp(deps: AppDeps = {}) {
     return c.json({ ok: true });
   });
 
+  /* ------------------------------------------------- apps & sites */
+  app.get("/api/apps", async (c) => {
+    const q = c.req.query();
+    return c.json(
+      await listApps({
+        platform: q.platform,
+        category: q.category,
+        q: q.q,
+        sort: q.sort as "latest" | "name" | "screens" | undefined,
+        limit: q.limit ? Number(q.limit) : undefined,
+        offset: q.offset ? Number(q.offset) : undefined,
+      }),
+    );
+  });
+  app.get("/api/apps/:id", async (c) => {
+    const r = await getApp(c.req.param("id"));
+    return r ? c.json(r) : c.json({ error: "not found" }, 404);
+  });
+  app.patch("/api/apps/:id", async (c) => {
+    const body = await c.req.json();
+    const patch: Record<string, unknown> = {};
+    for (const k of ["name", "category", "tagline", "platform", "url", "fidelity"]) if (k in body) patch[k] = body[k];
+    await updateApp(c.req.param("id"), patch);
+    return c.json({ ok: true });
+  });
+  app.delete("/api/apps/:id", async (c) => {
+    await deleteSource(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  app.post("/api/apps/:id/icon", async (c) => {
+    const form = await c.req.formData();
+    const file = form.get("file");
+    if (!file || typeof file === "string") return c.json({ error: "file required" }, 400);
+    const sharpPkg = "sharp"; // runtime-only: keeps the native module out of serverless bundles
+    const sharp = ((await import(sharpPkg)) as typeof import("sharp")).default;
+    const png = await sharp(Buffer.from(await file.arrayBuffer()), { density: 300 })
+      .resize(256, 256, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+    return c.json({ iconUrl: await setAppIcon(c.req.param("id"), png) });
+  });
+
+  /* ----------------------------------------------------------- flows */
+  app.get("/api/flows", async (c) => {
+    const q = c.req.query();
+    return c.json(
+      await listFlows({
+        platform: q.platform,
+        sourceId: q.source,
+        type: q.type,
+        category: q.category,
+        q: q.q,
+        tag: q.tag,
+        itemId: q.item,
+        limit: q.limit ? Number(q.limit) : undefined,
+        offset: q.offset ? Number(q.offset) : undefined,
+      }),
+    );
+  });
+  app.get("/api/flows/:id", async (c) => {
+    const r = await getFlow(c.req.param("id"));
+    return r ? c.json(r) : c.json({ error: "not found" }, 404);
+  });
+  app.post("/api/flows", async (c) => {
+    const body = await c.req.json();
+    if (!body.name) return c.json({ error: "name required" }, 400);
+    try {
+      return c.json({ id: await createFlow(body) });
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
+    }
+  });
+  app.patch("/api/flows/:id", async (c) => {
+    await updateFlow(c.req.param("id"), await c.req.json());
+    return c.json({ ok: true });
+  });
+  app.delete("/api/flows/:id", async (c) => {
+    await deleteFlow(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  /* ------------------------------------------------- facets & search */
+  app.get("/api/facets", async (c) => c.json(await facets({ platform: c.req.query("platform"), sourceId: c.req.query("source") })));
+  app.get("/api/suggest", async (c) => c.json(await suggest(c.req.query("q") ?? "", c.req.query("platform"))));
+
   /* -------------------------------------------------------- captures */
   app.post("/api/captures", async (c) => {
-    const body = (await c.req.json()) as {
-      urls: string[] | string;
-      kind: "website" | "image";
-      viewports?: Array<"desktop" | "tablet" | "mobile">;
-      colorScheme?: "light" | "dark" | "both";
-      allImages?: boolean;
-      fidelity?: string;
-      platform?: string;
-    };
-    const urls = (Array.isArray(body.urls) ? body.urls : String(body.urls).split(/\s+/))
-      .map((u) => u.trim())
-      .filter((u) => u && !u.startsWith("#"));
-    if (!urls.length) return c.json({ error: "No URLs" }, 400);
-    const jobIds: string[] = [];
-    for (const url of urls.slice(0, 200)) {
-      jobIds.push(
-        body.kind === "website"
-          ? await enqueue("capture_website", { url, viewports: body.viewports, colorScheme: body.colorScheme })
-          : await enqueue("import_image", { url, allImages: body.allImages, fidelity: body.fidelity, platform: body.platform }),
-      );
+    try {
+      return c.json(await queueCaptures((await c.req.json()) as CaptureRequest));
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
     }
-    return c.json({ jobIds });
   });
 
   /* --------------------------------------------------------- uploads */
@@ -169,20 +261,38 @@ export function createApp(deps: AppDeps = {}) {
     if (!files.length) return c.json({ error: "No files" }, 400);
     const fidelity = String(form.get("fidelity") ?? "inspiration");
     const platform = String(form.get("platform") ?? "unknown");
-    const name = String(form.get("name") || `Upload ${new Date().toISOString().slice(0, 16).replace("T", " ")}`);
+    const name = String(form.get("name") || `Upload ${new Date().toISOString().slice(0, 16).replace("T", " ")}`).trim();
+    const category = form.get("category") ? String(form.get("category")) : null;
     const db = await getDb();
-    const sourceId = newId("src");
-    await db.insert(sources).values({ id: sourceId, kind: "upload", name, platform, fidelity });
+    // Same app name + platform → same app (a new "version" of it), like Mobbin.
+    let sourceId = form.get("appId") ? String(form.get("appId")) : "";
+    if (!sourceId) {
+      const [existing] = await db
+        .select({ id: sources.id })
+        .from(sources)
+        .where(and(sql`lower(${sources.name}) = ${name.toLowerCase()}`, eq(sources.platform, platform)));
+      sourceId = existing?.id ?? "";
+    }
+    if (!sourceId) {
+      sourceId = newId("src");
+      await db.insert(sources).values({ id: sourceId, kind: "upload", name, platform, fidelity, category });
+    } else if (category) {
+      await db.update(sources).set({ category }).where(eq(sources.id, sourceId));
+    }
+    const flowName = form.get("flowName") ? String(form.get("flowName")).trim() : "";
+    const flowId = flowName
+      ? await createFlow({ sourceId, name: flowName, type: form.get("flowType") ? String(form.get("flowType")) : null, platform })
+      : undefined;
     const storage = getStorage();
     const jobIds: string[] = [];
-    for (const f of files) {
+    for (const [position, f] of files.entries()) {
       if (f.size > MAX_UPLOAD_BYTES || !(f.type.startsWith("image/") || IMAGE_EXT.test(f.name))) continue;
       const ext = (f.name.match(IMAGE_EXT)?.[1] ?? "png").toLowerCase();
       const key = `uploads/${newId("itm")}.${ext}`;
       await storage.put(key, Buffer.from(await f.arrayBuffer()), f.type || contentTypeFor(key));
-      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform }));
+      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position }));
     }
-    return c.json({ sourceId, jobIds });
+    return c.json({ sourceId, flowId, jobIds });
   });
 
   /* ------------------------------------------------------------ jobs */

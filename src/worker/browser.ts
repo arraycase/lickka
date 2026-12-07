@@ -218,7 +218,14 @@ export interface PageExtract {
   viewport: { w: number; h: number };
   docWidth: number;
   docHeight: number;
-  meta: { description: string | null; themeColor: string | null; ogImage: string | null; lang: string | null };
+  meta: {
+    description: string | null;
+    themeColor: string | null;
+    ogImage: string | null;
+    lang: string | null;
+    siteName: string | null;
+    icons: Array<{ href: string; rel: string; size: number; type: string }>;
+  };
   sections: ExtractedSection[];
   components: ExtractedComponent[];
   tokens: Record<string, unknown>;

@@ -22,9 +22,19 @@ const cd = JSON.parse(text(await client.callTool({ name: "get_design", arguments
 console.log("component spec:", JSON.stringify(cd.spec).slice(0, 200));
 const sim = JSON.parse(text(await client.callTool({ name: "find_similar", arguments: { id: first.id, limit: 3 } })));
 console.log("similar:", sim.map((s: any) => `${s.type}:${s.similarity}`));
-const src = JSON.parse(text(await client.callTool({ name: "list_sources", arguments: {} })));
-const tok = JSON.parse(text(await client.callTool({ name: "get_source", arguments: { id: src[0].id } })));
-console.log("tokens vars:", JSON.stringify(tok.design_tokens?.cssVariables));
+const apps = JSON.parse(text(await client.callTool({ name: "list_apps", arguments: {} })));
+console.log("apps:", apps.apps.map((a: any) => `${a.name} (${a.platform}, ${a.screens} screens, ${a.flows} flows)`));
+const app = JSON.parse(text(await client.callTool({ name: "get_app", arguments: { id: apps.apps[0].id } })));
+console.log("app screens:", app.screens.length, "| tokens vars:", JSON.stringify(app.design_tokens?.cssVariables));
+const flows = JSON.parse(text(await client.callTool({ name: "list_flows", arguments: {} })));
+console.log("flows:", flows.flows.map((f: any) => `${f.name}: ${f.steps} steps`));
+if (flows.flows.length) {
+  const fr = await client.callTool({ name: "get_flow", arguments: { id: flows.flows[0].id } });
+  const images = (fr.content as any[]).filter((c) => c.type === "image").length;
+  console.log("get_flow:", JSON.parse(text(fr)).steps?.length, "steps,", images, "images");
+}
+const overview = JSON.parse(text(await client.callTool({ name: "library_overview", arguments: {} })));
+console.log("overview keys:", Object.keys(overview).join(", "));
 const col = JSON.parse(text(await client.callTool({ name: "save_to_collection", arguments: { id: first.id, collection: "Pricing ideas" } })));
 console.log("collection:", col);
 await client.close();

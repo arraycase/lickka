@@ -149,21 +149,21 @@
   document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select").forEach((el) => {
     const t = (el.getAttribute("type") || "").toLowerCase();
     const type =
-      el.tagName === "TEXTAREA" ? "textarea" :
+      el.tagName === "TEXTAREA" ? "text-field" :
       el.tagName === "SELECT" ? "select" :
       t === "checkbox" ? (el.getAttribute("role") === "switch" ? "switch" : "checkbox") :
-      t === "radio" ? "radio" : t === "range" ? "slider" : t === "search" ? "search-bar" : "input";
+      t === "radio" ? "radio-button" : t === "range" ? "slider" : t === "search" ? "search-bar" : "text-field";
     add(el, type);
   });
   document.querySelectorAll("[role=switch]").forEach((el) => add(el, "switch"));
-  document.querySelectorAll("nav, [role=navigation]").forEach((el) => add(el, "navbar"));
-  document.querySelectorAll("[role=tablist]").forEach((el) => add(el, "tabs"));
+  document.querySelectorAll("nav, [role=navigation]").forEach((el) => add(el, "top-navigation-bar"));
+  document.querySelectorAll("[role=tablist]").forEach((el) => add(el, "tab"));
   document.querySelectorAll("table").forEach((el) => add(el, "table"));
   document.querySelectorAll("form").forEach((el) => add(el, "form"));
   document.querySelectorAll("details").forEach((el) => add(el, "accordion"));
-  document.querySelectorAll("dialog[open], [role=dialog]").forEach((el) => add(el, "modal"));
-  document.querySelectorAll("[aria-label*=breadcrumb i], nav ol").forEach((el) => add(el, "breadcrumb"));
-  document.querySelectorAll("progress, [role=progressbar]").forEach((el) => add(el, "progress"));
+  document.querySelectorAll("dialog[open], [role=dialog]").forEach((el) => add(el, "dialog"));
+  document.querySelectorAll("[aria-label*=breadcrumb i], nav ol").forEach((el) => add(el, "breadcrumbs"));
+  document.querySelectorAll("progress, [role=progressbar]").forEach((el) => add(el, "progress-indicator"));
   document.querySelectorAll("img").forEach((el) => {
     const cs = styleOf(el);
     const r = el.getBoundingClientRect();
@@ -269,6 +269,15 @@
       themeColor: metaContent("meta[name=theme-color]"),
       ogImage: metaContent("meta[property='og:image']"),
       lang: document.documentElement.lang || null,
+      siteName: metaContent("meta[property='og:site_name']") || metaContent("meta[name=application-name]"),
+      icons: [...document.querySelectorAll("link[rel~=icon], link[rel~=apple-touch-icon], link[rel~=apple-touch-icon-precomposed], link[rel~=mask-icon]")]
+        .map((l) => ({
+          href: l.href,
+          rel: l.getAttribute("rel"),
+          size: parseInt((l.getAttribute("sizes") || "0").split(/x/i)[0], 10) || 0,
+          type: l.getAttribute("type") || "",
+        }))
+        .filter((i) => i.href && !i.href.startsWith("data:text")),
     },
     sections: sectionOut.slice(0, 40),
     components,

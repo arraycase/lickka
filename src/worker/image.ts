@@ -16,12 +16,15 @@ export async function imageInfo(buf: Buffer): Promise<ImageInfo> {
   return { width: m.width ?? 0, height: m.height ?? 0, format: m.format ?? "unknown" };
 }
 
-/** Grid/card thumbnail: 480px wide, tall images cropped from the top to max 4:5. */
+/**
+ * Grid/card thumbnail: up to 720px wide (crisp at 2× in a ~360px card), tall images cropped
+ * from the top to at most 1:2.25, so a whole phone screen (≈1:2.17) still fits.
+ */
 export async function makeThumb(buf: Buffer): Promise<Buffer> {
   const { width, height } = await imageInfo(buf);
-  const w = 480;
+  const w = Math.min(720, width);
   const scaledH = Math.round((height / width) * w);
-  const h = Math.min(scaledH, Math.round(w * 1.25));
+  const h = Math.min(scaledH, Math.round(w * 2.25));
   return sharp(buf, LIMIT)
     .resize({ width: w, height: h, fit: "cover", position: "top", withoutEnlargement: false })
     .webp({ quality: 78 })

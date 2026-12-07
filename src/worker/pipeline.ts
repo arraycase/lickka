@@ -64,45 +64,6 @@ export async function findDuplicate(buffer: Buffer, maxDistance = 3): Promise<st
   return hit?.id ?? null;
 }
 
-/** Returns an existing source matching (kind, domain|url) or creates one. */
-export async function upsertSource(input: {
-  kind: string;
-  name: string;
-  url?: string | null;
-  domain?: string | null;
-  platform?: string;
-  fidelity?: string;
-  meta?: Record<string, unknown>;
-  matchBy?: "domain" | "url" | "none";
-}): Promise<string> {
-  const db = await getDb();
-  const matchBy = input.matchBy ?? "domain";
-  if (matchBy !== "none") {
-    const cond =
-      matchBy === "domain" && input.domain
-        ? and(eq(sources.kind, input.kind), eq(sources.domain, input.domain))
-        : input.url
-          ? and(eq(sources.kind, input.kind), eq(sources.url, input.url))
-          : undefined;
-    if (cond) {
-      const [existing] = await db.select().from(sources).where(cond);
-      if (existing) return existing.id;
-    }
-  }
-  const id = newId("src");
-  await db.insert(sources).values({
-    id,
-    kind: input.kind,
-    name: input.name,
-    url: input.url ?? null,
-    domain: input.domain ?? null,
-    platform: input.platform ?? "unknown",
-    fidelity: input.fidelity ?? "inspiration",
-    meta: input.meta ?? {},
-  });
-  return id;
-}
-
 /**
  * Pixels-per-point for a real-device screenshot, inferred from its width.
  * iPhones at @3x/@2x; Android phones commonly 1080px = 411dp (2.625) or 1440px = 411dp (3.5).
@@ -127,10 +88,4 @@ export function toPixels(b: Bbox, scale: number): Bbox {
   return { x: b.x * scale, y: b.y * scale, w: b.w * scale, h: b.h * scale };
 }
 
-export function domainOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
+export { domainOf, upsertSource } from "../lib/sources.js";

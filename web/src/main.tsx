@@ -1,84 +1,184 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, NavLink, Outlet, RouterProvider } from "react-router";
-import { setToken } from "./api";
-import { Button, cx } from "./components/ui";
+import { createBrowserRouter, Link, Navigate, NavLink, Outlet, RouterProvider, useLocation } from "react-router";
+import { setToken, type Facets, type Job } from "./api";
+import { AddDialog } from "./components/AddDialog";
+import { ActivityIcon, BookmarkIcon, PlugIcon, PlusIcon, SearchIcon } from "./components/icons";
+import { ItemModal } from "./components/ItemModal";
+import { SearchPalette, useBrowseBase } from "./components/SearchPalette";
+import { Button, Dialog, IconButton, ToastHost, cx } from "./components/ui";
+import { useApi } from "./hooks";
 import "./index.css";
-import AddPage from "./pages/Add";
+import { ModalProvider } from "./modal";
+import ActivityPage from "./pages/Activity";
+import AppPage from "./pages/AppPage";
+import Browse from "./pages/Browse";
 import CollectionsPage, { CollectionPage } from "./pages/Collections";
 import ConnectPage from "./pages/Connect";
-import ItemPage from "./pages/Item";
-import JobsPage from "./pages/Jobs";
-import LibraryPage from "./pages/Library";
-import SourcesPage, { SourcePage } from "./pages/Sources";
+import FlowPage from "./pages/FlowPage";
+import { PLATFORM_LABEL, TaxonomyProvider } from "./taxonomy";
 
-function Layout() {
-  const [needsToken, setNeedsToken] = useState(false);
-  useEffect(() => {
-    const on = () => setNeedsToken(true);
-    window.addEventListener("auth-required", on);
-    return () => window.removeEventListener("auth-required", on);
-  }, []);
-  const link = ({ isActive }: { isActive: boolean }) =>
-    cx("rounded-lg px-3 py-1.5 text-sm font-medium transition", isActive ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100");
+function Logo() {
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-6 px-6">
-          <NavLink to="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <span className="grid h-7 w-7 grid-cols-2 gap-0.5 rounded-lg bg-zinc-900 p-1.5">
-              <span className="row-span-2 rounded-sm bg-white" />
-              <span className="rounded-sm bg-white" />
-              <span className="rounded-sm bg-indigo-300" />
-            </span>
-            Design Library
-          </NavLink>
-          <nav className="flex items-center gap-1">
-            <NavLink to="/" end className={link}>Library</NavLink>
-            <NavLink to="/sources" className={link}>Sources</NavLink>
-            <NavLink to="/collections" className={link}>Collections</NavLink>
-            <NavLink to="/jobs" className={link}>Jobs</NavLink>
-            <NavLink to="/connect" className={link}>Connect</NavLink>
-          </nav>
-          <div className="ml-auto">
-            <NavLink to="/add">
-              <Button variant="primary">+ Add references</Button>
-            </NavLink>
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-[1600px] px-6 py-6">
-        <Outlet />
-      </main>
-      {needsToken && <TokenDialog onDone={() => (setNeedsToken(false), location.reload())} />}
-    </div>
+    <Link to="/" className="flex shrink-0 items-center gap-2" aria-label="Design Library home">
+      <span className="grid h-8 w-8 grid-cols-2 gap-[3px] rounded-[9px] bg-ink p-[7px]">
+        <span className="row-span-2 rounded-[2px] bg-white" />
+        <span className="rounded-[2px] bg-white" />
+        <span className="rounded-full bg-white" />
+      </span>
+      <span className="hidden text-[16px] font-semibold tracking-[-0.02em] lg:block">Library</span>
+    </Link>
   );
 }
 
-function TokenDialog({ onDone }: { onDone: () => void }) {
+function Header({ onSearch, onAdd }: { onSearch: () => void; onAdd: () => void }) {
+  const { platform } = useBrowseBase();
+  const { pathname } = useLocation();
+  const { data: active } = useApi<Job[]>("/api/jobs?status=queued,running&limit=50", { pollMs: 3000 });
+  const running = active?.length ?? 0;
+  const top = ({ isActive }: { isActive: boolean }) =>
+    cx("text-[15px] font-medium transition-colors", isActive ? "text-ink" : "text-faint hover:text-ink-2");
+  const detail = pathname.startsWith("/app/") || pathname.startsWith("/flow/");
+  const appsActive = pathname.startsWith("/apps") || (detail && platform !== "web");
+  const sitesActive = pathname.startsWith("/sites") || (detail && platform === "web");
+
+  return (
+    <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur">
+      <div className="mx-auto flex h-full max-w-[1680px] items-center gap-3 px-4 sm:gap-6 sm:px-8">
+        <Logo />
+        <nav className="flex items-center gap-5">
+          <NavLink to="/apps/ios" className={() => top({ isActive: appsActive })}>
+            Apps
+          </NavLink>
+          <NavLink to="/sites" className={() => top({ isActive: sitesActive })}>
+            Sites
+          </NavLink>
+        </nav>
+        <button
+          onClick={onSearch}
+          aria-label="Search"
+          className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center gap-2.5 rounded-full bg-surface text-left text-[14px] text-faint transition-colors hover:bg-surface-2 sm:mx-auto sm:w-full sm:max-w-[520px] sm:shrink sm:justify-start sm:px-4"
+        >
+          <SearchIcon size={18} className="shrink-0 text-muted" />
+          <span className="hidden flex-1 truncate sm:block">Search on {PLATFORM_LABEL[platform]}…</span>
+          <kbd className="hidden rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium text-muted sm:block">⌘K</kbd>
+        </button>
+        <div className="flex items-center gap-1">
+          <NavLink to="/collections">
+            {({ isActive }) => (
+              <IconButton label="Collections" active={isActive}>
+                <BookmarkIcon />
+              </IconButton>
+            )}
+          </NavLink>
+          <NavLink to="/activity">
+            {({ isActive }) => (
+              <IconButton label={running ? `Activity — ${running} running` : "Activity"} active={isActive}>
+                <ActivityIcon />
+                {running > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-[#ff3b6b] ring-2 ring-white" />}
+              </IconButton>
+            )}
+          </NavLink>
+          <NavLink to="/connect" className="hidden sm:block">
+            {({ isActive }) => (
+              <IconButton label="Connect agents (MCP)" active={isActive}>
+                <PlugIcon />
+              </IconButton>
+            )}
+          </NavLink>
+          <Button variant="primary" className="ml-2" onClick={onAdd}>
+            <PlusIcon size={17} strokeWidth={2.2} />
+            <span className="hidden sm:inline">Add</span>
+          </Button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function Layout() {
+  const [needsToken, setNeedsToken] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    const onAuth = () => setNeedsToken(true);
+    const onAdd = () => setAddOpen(true);
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable;
+      if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("auth-required", onAuth);
+    window.addEventListener("open-add", onAdd);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("auth-required", onAuth);
+      window.removeEventListener("open-add", onAdd);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <TaxonomyProvider>
+      <ModalProvider>
+        <div className="min-h-screen">
+          <Header onSearch={() => setSearchOpen(true)} onAdd={() => setAddOpen(true)} />
+          <main className="mx-auto max-w-[1680px] px-4 sm:px-8">
+            <Outlet />
+          </main>
+          <ItemModal />
+          <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+          <AddDialog open={addOpen} onClose={() => setAddOpen(false)} />
+          <TokenDialog open={needsToken} onDone={() => (setNeedsToken(false), location.reload())} />
+          <ToastHost />
+        </div>
+      </ModalProvider>
+    </TaxonomyProvider>
+  );
+}
+
+/** Opens wherever there is content: iOS, then Android, then Sites. */
+function Home() {
+  const { data } = useApi<Facets>("/api/facets");
+  if (!data) return null;
+  const p = data.platform;
+  if (p.ios) return <Navigate to="/apps/ios" replace />;
+  if (p.android) return <Navigate to="/apps/android" replace />;
+  if (p.web) return <Navigate to="/sites" replace />;
+  if (p.unknown) return <Navigate to="/apps/other" replace />;
+  return <Navigate to="/apps/ios" replace />;
+}
+
+function TokenDialog({ open, onDone }: { open: boolean; onDone: () => void }) {
   const [value, setValue] = useState("");
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+    <Dialog open={open} onClose={() => {}} width={420}>
       <form
-        className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-6 shadow-xl"
+        className="space-y-4 p-7"
         onSubmit={(e) => {
           e.preventDefault();
           setToken(value.trim());
           onDone();
         }}
       >
-        <div className="text-lg font-semibold">Access token</div>
-        <p className="text-sm text-zinc-500">This library is protected. Enter the API_TOKEN configured on the server.</p>
+        <div className="text-[20px] font-semibold tracking-tight">Access token</div>
+        <p className="text-[14px] text-muted">This library is protected. Enter the API_TOKEN configured on the server.</p>
         <input
           autoFocus
           type="password"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-500"
+          className="h-11 w-full rounded-xl bg-surface px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
         />
-        <Button variant="primary" className="w-full justify-center">Continue</Button>
+        <Button variant="primary" size="lg" className="w-full">
+          Continue
+        </Button>
       </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -86,15 +186,21 @@ const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      { path: "/", element: <LibraryPage /> },
-      { path: "/item/:id", element: <ItemPage /> },
-      { path: "/sources", element: <SourcesPage /> },
-      { path: "/sources/:id", element: <SourcePage /> },
+      { path: "/", element: <Home /> },
+      { path: "/apps", element: <Navigate to="/apps/ios" replace /> },
+      { path: "/apps/:platform", element: <Browse section="apps" /> },
+      { path: "/apps/:platform/:tab", element: <Browse section="apps" /> },
+      { path: "/sites", element: <Browse section="sites" /> },
+      { path: "/sites/:tab", element: <Browse section="sites" /> },
+      { path: "/app/:id", element: <AppPage /> },
+      { path: "/app/:id/:tab", element: <AppPage /> },
+      { path: "/flow/:id", element: <FlowPage /> },
       { path: "/collections", element: <CollectionsPage /> },
       { path: "/collections/:id", element: <CollectionPage /> },
-      { path: "/add", element: <AddPage /> },
-      { path: "/jobs", element: <JobsPage /> },
+      { path: "/activity", element: <ActivityPage /> },
+      { path: "/jobs", element: <Navigate to="/activity" replace /> },
       { path: "/connect", element: <ConnectPage /> },
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
 ]);

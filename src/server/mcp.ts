@@ -2,20 +2,30 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { enqueue, getJob, listJobs } from "../jobs.js";
 import { agentImageKey } from "../lib/keys.js";
+import { queueCaptures } from "../captures.js";
+import { facets, getApp, getFlow, listApps, listFlows } from "../library.js";
 import {
   addToCollection,
   createCollection,
   getItem,
-  getSource,
   listCollections,
-  listSources,
   searchItems,
   similarItems,
   stats,
   type ItemDto,
 } from "../queries.js";
 import { getStorage } from "../storage/index.js";
-import { COMPONENT_TYPES, FIDELITIES, ITEM_KINDS, PLATFORMS, SCREEN_TYPES, SECTION_TYPES, STYLE_TAGS } from "../taxonomy.js";
+import {
+  APP_CATEGORIES,
+  FIDELITIES,
+  FLOW_TYPES,
+  ITEM_KINDS,
+  PLATFORMS,
+  SCREEN_PATTERNS,
+  STYLE_TAGS,
+  UI_ELEMENTS,
+  labelOf,
+} from "../taxonomy.js";
 
 export interface McpDeps {
   embedText?: (q: string) => Promise<number[] | null>;
@@ -33,7 +43,9 @@ function brief(i: ItemDto & { similarity?: number }) {
     description: i.description ? i.description.slice(0, 240) : null,
     platform: i.platform,
     fidelity: i.fidelity,
-    source: i.sourceName,
+    app: i.sourceName,
+    app_id: i.sourceId,
+    ...(i.kind === "screen" ? { patterns: i.patterns, elements: i.elements.slice(0, 12) } : {}),
     colors: i.colors.slice(0, 5).map((c) => c.hex),
     style: i.styleTags,
     size_px: i.width && i.height ? `${i.width}x${i.height}` : null,
@@ -54,8 +66,9 @@ export function createMcpServer(deps: McpDeps = {}) {
     { name: "design-library", version: "0.1.0" },
     {
       instructions:
-        "Private design reference library: screens, sections and components captured from websites, apps and inspiration sources. " +
-        "Use search_designs to find references, then get_design for the image, measured spec (CSS styles / design tokens, in points) and HTML. " +
+        "Private design reference library organised like Mobbin: apps/sites → screens (tagged with screen patterns and UI elements) → flows. " +
+        "Screens, web page sections and UI components come from captured websites, app screenshots and inspiration sources. " +
+        "Use search_designs (or list_apps / list_flows) to find references, then get_design for the image, measured spec (CSS styles / design tokens, in points) and HTML. " +
         "fidelity='real-device' and 'design-file' items have exact measurements; 'inspiration' items are mood/style references only.",
     },
   );
@@ -65,16 +78,25 @@ export function createMcpServer(deps: McpDeps = {}) {
     {
       title: "Search design references",
       description:
-        "Search screens, page sections and UI components by text (meaning + keywords) and filters. Returns compact results; call get_design for details and the image.",
+        "Search screens, page sections and UI components by text (meaning + keywords) and Mobbin-style filters. Returns compact results; call get_design for details and the image.",
       inputSchema: {
         query: z.string().optional().describe("What you are looking for, e.g. 'dark pricing table with toggle'"),
         kind: z.enum(ITEM_KINDS).optional(),
         platform: z.enum(PLATFORMS).optional(),
         fidelity: z.enum(FIDELITIES).optional().describe("real-device / design-file = measurable; inspiration = mood only"),
+        pattern: z
+          .array(z.string())
+          .optional()
+          .describe(`Screen patterns (any of): ${SCREEN_PATTERNS.join(", ")}`),
+        element: z
+          .array(z.string())
+          .optional()
+          .describe(`kind=screen: screens containing any of these UI elements. kind=section|component: use 'type' instead. Values: ${UI_ELEMENTS.join(", ")}`),
         type: z
           .string()
           .optional()
-          .describe(`Screen, section or component type. Screens: ${SCREEN_TYPES.join(", ")}. Sections: ${SECTION_TYPES.join(", ")}. Components: ${COMPONENT_TYPES.join(", ")}`),
+          .describe("Primary type: a screen pattern for screens, a UI element / page section for components and sections"),
+        category: z.enum(APP_CATEGORIES).optional().describe("App category"),
         style: z.enum(STYLE_TAGS).optional(),
         source_id: z.string().optional(),
         collection_id: z.string().optional(),
@@ -89,6 +111,9 @@ export function createMcpServer(deps: McpDeps = {}) {
         platform: a.platform,
         fidelity: a.fidelity,
         type: a.type,
+        pattern: a.pattern,
+        element: a.element,
+        category: a.category,
         style: a.style,
         sourceId: a.source_id,
         collectionId: a.collection_id,
@@ -130,7 +155,8 @@ export function createMcpServer(deps: McpDeps = {}) {
         html,
         image_url: item.imageUrl,
         preview_url: item.previewUrl,
-        source: { id: r.source.id, name: r.source.name, url: r.source.url, kind: r.source.kind },
+        app: { id: r.source.id, name: r.source.name, url: r.source.url, kind: r.source.kind, category: r.source.category },
+        flows: r.flows,
         capture: r.capture && {
           device: r.capture.device,
           viewport: [r.capture.viewportW, r.capture.viewportH],
@@ -168,43 +194,129 @@ export function createMcpServer(deps: McpDeps = {}) {
   );
 
   server.registerTool(
-    "list_sources",
+    "list_apps",
     {
-      title: "List sources",
-      description: "All captured websites, apps and image sources with counts.",
-      inputSchema: {},
+      title: "List apps and sites",
+      description: "Apps (ios/android) and sites (web) in the library, with category, tagline and counts.",
+      inputSchema: {
+        platform: z.enum(PLATFORMS).optional(),
+        category: z.enum(APP_CATEGORIES).optional(),
+        query: z.string().optional().describe("Name / domain / tagline contains"),
+        limit: z.number().int().optional(),
+      },
     },
-    async () => {
-      const r = await listSources();
+    async (a) => {
+      const r = await listApps({ platform: a.platform, category: a.category, q: a.query, limit: Math.min(a.limit ?? 50, 200) });
       return {
         content: [
-          json(r.map((s) => ({ id: s.id, name: s.name, kind: s.kind, platform: s.platform, url: s.url, fidelity: s.fidelity, screens: s.screens, items: s.total }))),
+          json({
+            total: r.total,
+            apps: r.apps.map((s) => ({
+              id: s.id,
+              name: s.name,
+              platform: s.platform,
+              category: s.category,
+              tagline: s.tagline,
+              url: s.url,
+              fidelity: s.fidelity,
+              screens: s.screens,
+              ui_elements: s.elements,
+              flows: s.flowCount,
+              icon_url: s.iconUrl,
+            })),
+          }),
         ],
       };
     },
   );
 
   server.registerTool(
-    "get_source",
+    "get_app",
     {
-      title: "Get a source",
-      description: "One website/app/image source with its screens and the design tokens measured on it (colours, fonts, sizes, radii, spacing, CSS variables).",
-      inputSchema: { id: z.string() },
+      title: "Get an app or site",
+      description:
+        "One app/site: versions (capture dates), screens, flows, and the design tokens measured on it (colours, fonts, sizes, radii, spacing, CSS variables).",
+      inputSchema: { id: z.string(), version: z.string().optional().describe("YYYY-MM-DD; default all") },
     },
-    async ({ id }) => {
-      const r = await getSource(id);
+    async ({ id, version }) => {
+      const r = await getApp(id);
       if (!r) return { content: [json({ error: "not found" })], isError: true };
-      const tokenScreen = r.screens.find((s) => s.tags.includes("desktop")) ?? r.screens[0];
+      const screens = await searchItems({ sourceId: id, kind: "screen", version, limit: 100, sort: "position" });
+      const fl = await listFlows({ sourceId: id, limit: 100 });
       return {
         content: [
           json({
-            source: r.source,
-            captures: r.captures.map((c) => ({ id: c.id, page_url: c.pageUrl, device: c.device, color_scheme: c.colorScheme, created_at: c.createdAt })),
-            screens: r.screens.map(brief),
-            design_tokens: tokenScreen?.tokens ?? null,
+            app: { ...r.app, previews: undefined, meta: undefined },
+            versions: r.versions,
+            screens: screens.items.map(brief),
+            flows: fl.flows.map((f) => ({ id: f.id, name: f.name, type: f.type, steps: f.steps })),
+            design_tokens: r.tokens,
           }),
         ],
       };
+    },
+  );
+
+  server.registerTool(
+    "list_flows",
+    {
+      title: "List flows",
+      description: `Flows are ordered screen sequences (e.g. onboarding, checkout). Filter by type: ${FLOW_TYPES.join(", ")}.`,
+      inputSchema: {
+        query: z.string().optional(),
+        type: z.string().optional(),
+        platform: z.enum(PLATFORMS).optional(),
+        app_id: z.string().optional(),
+        limit: z.number().int().optional(),
+      },
+    },
+    async (a) => {
+      const r = await listFlows({ q: a.query, type: a.type, platform: a.platform, sourceId: a.app_id, limit: Math.min(a.limit ?? 20, 100) });
+      return {
+        content: [
+          json({
+            total: r.total,
+            flows: r.flows.map((f) => ({
+              id: f.id,
+              name: f.name,
+              type: f.type ? labelOf(f.type) : null,
+              app: f.sourceName,
+              app_id: f.sourceId,
+              platform: f.platform,
+              steps: f.steps,
+            })),
+          }),
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_flow",
+    {
+      title: "Get a flow",
+      description: "A flow's screens in order (with the action taken on each step). Optionally attaches the step images.",
+      inputSchema: {
+        id: z.string(),
+        include_images: z.boolean().optional().describe("Attach up to 8 step images (default true)"),
+      },
+    },
+    async ({ id, include_images }) => {
+      const r = await getFlow(id);
+      if (!r) return { content: [json({ error: "not found" })], isError: true };
+      const content: Array<ReturnType<typeof json> | { type: "image"; data: string; mimeType: string }> = [
+        json({
+          flow: r.flow,
+          app: { id: r.source.id, name: r.source.name, platform: r.source.platform },
+          steps: r.steps.map((s, i) => ({ step: i + 1, action: s.action, ...brief(s.item) })),
+        }),
+      ];
+      if (include_images !== false)
+        for (const s of r.steps.slice(0, 8)) {
+          const img = await imageBlock(s.item.id);
+          if (img) content.push(img);
+        }
+      return { content };
     },
   );
 
@@ -213,27 +325,39 @@ export function createMcpServer(deps: McpDeps = {}) {
     {
       title: "Capture new references",
       description:
-        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections, components and tokens; kind='image' imports the main image from an image page or direct image URL (Dribbble shot, Pinterest pin, Behance, any page). Returns job ids; poll with job_status.",
+        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections, components and tokens; give flow_name to save several URLs, in order, as a flow. kind='image' imports the main image from an image page or direct image URL (Dribbble shot, Pinterest pin, Behance, any page). Returns job ids; poll with job_status.",
       inputSchema: {
         urls: z.array(z.string()).describe("URLs to capture"),
         kind: z.enum(["website", "image"]),
         viewports: z.array(z.enum(["desktop", "tablet", "mobile"])).optional(),
         color_scheme: z.enum(["light", "dark", "both"]).optional(),
+        flow_name: z.string().optional().describe("kind=website: save the URLs as a flow, e.g. 'Signup'"),
+        flow_type: z.string().optional().describe(`Flow type: ${FLOW_TYPES.join(", ")}`),
         all_images: z.boolean().optional().describe("kind=image: import every large image on the page"),
         fidelity: z.enum(FIDELITIES).optional().describe("kind=image: defaults to inspiration"),
         platform: z.enum(PLATFORMS).optional(),
       },
     },
     async (a) => {
-      const ids: string[] = [];
-      for (const url of a.urls.slice(0, 50)) {
-        ids.push(
-          a.kind === "website"
-            ? await enqueue("capture_website", { url, viewports: a.viewports, colorScheme: a.color_scheme })
-            : await enqueue("import_image", { url, allImages: a.all_images, fidelity: a.fidelity, platform: a.platform }),
-        );
-      }
-      return { content: [json({ queued: ids.length, job_ids: ids, note: "Jobs run on the capture worker; check job_status." })] };
+      const r = await queueCaptures(
+        {
+          urls: a.urls,
+          kind: a.kind,
+          viewports: a.viewports,
+          colorScheme: a.color_scheme,
+          flowName: a.flow_name,
+          flowType: a.flow_type,
+          allImages: a.all_images,
+          fidelity: a.fidelity,
+          platform: a.platform,
+        },
+        50,
+      );
+      return {
+        content: [
+          json({ queued: r.jobIds.length, job_ids: r.jobIds, flow_ids: r.flowIds, note: "Jobs run on the capture worker; check job_status." }),
+        ],
+      };
     },
   );
 
@@ -296,10 +420,28 @@ export function createMcpServer(deps: McpDeps = {}) {
     "library_overview",
     {
       title: "Library overview",
-      description: "Counts and the filter values in use (types, platforms, fidelity, styles).",
-      inputSchema: {},
+      description: "Counts and the filter values in use: screen patterns, UI elements, flow types, app categories, platforms, styles.",
+      inputSchema: { platform: z.enum(PLATFORMS).optional() },
     },
-    async () => ({ content: [json(await stats())] }),
+    async ({ platform }) => {
+      const f = await facets({ platform });
+      const labelled = (m: Record<string, number>) =>
+        Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, { label: labelOf(k), count: v }]));
+      return {
+        content: [
+          json({
+            totals: (await stats()).byKind,
+            screen_patterns: labelled(f.pattern),
+            screen_elements: labelled(f.element),
+            ui_element_items: labelled(f.ui),
+            flow_types: labelled(f.flow),
+            app_categories: f.category,
+            platforms: f.platform,
+            styles: f.style,
+          }),
+        ],
+      };
+    },
   );
 
   return server;

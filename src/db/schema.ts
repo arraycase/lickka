@@ -24,8 +24,15 @@ export const sources = pgTable("sources", {
   url: text("url"),
   domain: text("domain"),
   fidelity: text("fidelity").notNull().default("inspiration"),
+  /** App category, e.g. "Finance" (see APP_CATEGORIES). */
+  category: text("category"),
+  /** One-line description shown under the app name. */
+  tagline: text("tagline"),
+  /** App icon / favicon stored in object storage. */
+  iconKey: text("icon_key"),
   meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** One capture run: a URL at a viewport/device + color scheme. */
@@ -122,6 +129,39 @@ export const collectionItems = pgTable(
   (t) => [primaryKey({ columns: [t.collectionId, t.itemId] })],
 );
 
+/** A named sequence of screens from one app/site (e.g. "Onboarding", "Checkout"). */
+export const flows = pgTable(
+  "flows",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id").notNull().references(() => sources.id, { onDelete: "cascade" }),
+    captureId: text("capture_id").references(() => captures.id, { onDelete: "set null" }),
+    /** Flow slug from FLOW_TYPES, e.g. "onboarding". */
+    type: text("type"),
+    name: text("name").notNull(),
+    description: text("description"),
+    platform: text("platform").notNull().default("unknown"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("flows_source_idx").on(t.sourceId)],
+);
+
+export const flowSteps = pgTable(
+  "flow_steps",
+  {
+    flowId: text("flow_id")
+      .notNull()
+      .references(() => flows.id, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    /** What the user does on this step to reach the next one (e.g. "Tap Continue"). */
+    action: text("action"),
+  },
+  (t) => [primaryKey({ columns: [t.flowId, t.itemId] }), index("flow_steps_flow_idx").on(t.flowId, t.position)],
+);
+
 /** Durable job queue polled by the worker. */
 export const jobs = pgTable(
   "jobs",
@@ -149,3 +189,4 @@ export type Item = typeof items.$inferSelect;
 export type NewItem = typeof items.$inferInsert;
 export type Collection = typeof collections.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
+export type Flow = typeof flows.$inferSelect;

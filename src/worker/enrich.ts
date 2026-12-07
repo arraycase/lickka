@@ -4,10 +4,18 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config.js";
 import { getDb } from "../db/client.js";
-import { items, type Item } from "../db/schema.js";
+import { items, sources, type Item } from "../db/schema.js";
 import { refreshSearchText } from "../queries.js";
 import { getStorage } from "../storage/index.js";
-import { COMPONENT_TYPES, PLATFORMS, SCREEN_TYPES, SECTION_TYPES, STYLE_TAGS } from "../taxonomy.js";
+import {
+  APP_CATEGORIES,
+  COMPONENT_TYPES,
+  PLATFORMS,
+  SCREEN_PATTERNS,
+  SECTION_TYPES,
+  STYLE_TAGS,
+  UI_ELEMENTS,
+} from "../taxonomy.js";
 import { embedImage, embeddingsEnabled } from "./embed.js";
 import { crop, forClaude, imageInfo } from "./image.js";
 import { createItemFromImage } from "./pipeline.js";
@@ -17,15 +25,19 @@ import { createItemFromImage } from "./pipeline.js";
 const ScreenSchema = z.object({
   is_ui: z.boolean().describe("true if this is a UI design/screenshot; false for photos, illustrations or unrelated images"),
   platform: z.enum(PLATFORMS),
-  type: z.enum(SCREEN_TYPES),
+  type: z.enum(SCREEN_PATTERNS).describe("The single screen pattern that best describes this screen"),
   title: z.string().describe("Short descriptive title, e.g. 'Fintech onboarding – connect bank'"),
   description: z
     .string()
     .describe("2-4 sentences on layout, hierarchy, typography, colour and notable details a designer would reference"),
-  patterns: z.array(z.string()).describe("UX/UI patterns, e.g. 'bento grid', 'sticky CTA', 'progressive disclosure'"),
-  elements: z.array(z.string()).describe("Notable UI elements present, e.g. 'segmented control', 'avatar stack'"),
+  patterns: z
+    .array(z.enum(SCREEN_PATTERNS))
+    .describe("Every screen pattern that applies (1-4), including the primary type"),
+  elements: z.array(z.enum(UI_ELEMENTS)).describe("UI elements clearly visible on the screen"),
   style: z.array(z.enum(STYLE_TAGS)),
-  tags: z.array(z.string()).describe("Free tags: industry, mood, brand-ish keywords"),
+  tags: z
+    .array(z.string())
+    .describe("Free tags: design techniques (e.g. 'bento grid', 'sticky CTA'), industry, mood"),
   quality: z.number().describe("Design quality as a reference, 1 (poor) to 5 (excellent)"),
 });
 
@@ -46,7 +58,13 @@ const ComponentSchema = z.object({
   h: z.number().describe("Height in pixels"),
 });
 
+const AppSchema = z.object({
+  category: z.enum(APP_CATEGORIES).describe("Category of the product this screen belongs to"),
+  tagline: z.string().describe("What the product is, in under 12 words, e.g. 'Banking app for freelancers'"),
+});
+
 const ResultSchema = z.object({
+  app: AppSchema,
   screen: ScreenSchema,
   sections: z.array(SectionSchema),
   components: z.array(ComponentSchema),
@@ -56,7 +74,8 @@ type Result = z.infer<typeof ResultSchema>;
 const SYSTEM = `You are a senior product designer cataloguing a private design reference library.
 For each image set you receive, classify and describe it precisely so other designers and coding agents can find it and reproduce its style.
 Be concrete about layout, spacing rhythm, typography (serif/sans, weight contrast, scale), colour usage, corner radii, depth and imagery.
-Use the closest allowed enum value; use "other" only when nothing fits.`;
+Screens are tagged the way Mobbin tags them: screen patterns (what the screen is for, e.g. Login, Checkout, Settings & Preferences) and UI elements (what it is made of, e.g. Tab Bar, Bottom Sheet, Card).
+Use the closest allowed enum value; use "other" or "misc" only when nothing fits.`;
 
 /* ------------------------------------------------------------ client */
 
@@ -105,7 +124,37 @@ export async function enrichItem(itemId: string, progress: (m: string) => Promis
     .update(items)
     .set({ status: tagged ? "enriched" : "skipped" })
     .where(and(eq(items.parentId, itemId)));
-  if (!tagged) await db.update(items).set({ status: "skipped" }).where(eq(items.id, itemId));
+  if (!tagged) {
+    // Without Claude: derive Mobbin-style tags from the DOM extraction.
+    const elements = [...new Set(children.filter((c) => c.kind === "component" && c.type).map((c) => c.type!))];
+    const sectionTypes = new Set(children.filter((c) => c.kind === "section").map((c) => c.type));
+    const patterns: string[] = [];
+    if (screen.pageUrl && screen.platform === "web") {
+      const path = new URL(screen.pageUrl).pathname.replace(/\/$/, "");
+      if (!path) patterns.push("landing");
+      if (/pric/.test(path) || sectionTypes.has("pricing")) patterns.push("pricing");
+      if (/login|sign-?in/.test(path)) patterns.push("login");
+      if (/sign-?up|register|join/.test(path)) patterns.push("signup");
+      if (/forgot|reset-?password/.test(path)) patterns.push("forgot-password");
+      if (/welcome|get-?started/.test(path)) patterns.push("welcome-get-started");
+      if (/onboard|setup/.test(path)) patterns.push("onboarding");
+      if (/checkout/.test(path)) patterns.push("checkout");
+      if (/search/.test(path)) patterns.push("search");
+      if (/blog/.test(path)) patterns.push("blog");
+      if (/docs/.test(path)) patterns.push("docs");
+      if (/about/.test(path)) patterns.push("about");
+      if (/contact/.test(path)) patterns.push("contact");
+    }
+    await db
+      .update(items)
+      .set({
+        status: "skipped",
+        elements,
+        patterns,
+        ...(screen.type ? {} : { type: patterns[0] ?? null }),
+      })
+      .where(eq(items.id, itemId));
+  }
 
   if (embeddingsEnabled()) {
     await progress("Computing embeddings");
@@ -212,14 +261,25 @@ async function applyResult(
   const db = await getDb();
   const s = r.screen;
   const uniq = (a: string[]) => [...new Set(a.map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  const [src] = await db.select().from(sources).where(eq(sources.id, screen.sourceId));
+  if (src && s.is_ui) {
+    const patch: Partial<typeof sources.$inferInsert> = {};
+    if (!src.category) patch.category = r.app.category;
+    if (!src.tagline && src.kind !== "image") patch.tagline = r.app.tagline;
+    if (src.platform === "unknown" && s.platform !== "unknown") patch.platform = s.platform;
+    if (Object.keys(patch).length) await db.update(sources).set(patch).where(eq(sources.id, src.id));
+  }
+  const domElements = (
+    await db.select({ type: items.type }).from(items).where(and(eq(items.parentId, screen.id), eq(items.kind, "component")))
+  ).map((c) => c.type ?? "");
   await db
     .update(items)
     .set({
       type: s.type,
       title: screen.kind === "screen" && screen.fidelity === "real-device" && screen.title ? screen.title : s.title,
       description: s.description,
-      patterns: uniq(s.patterns),
-      elements: uniq(s.elements),
+      patterns: uniq([s.type, ...s.patterns]),
+      elements: uniq([...s.elements, ...domElements]).filter((e) => e !== "other"),
       styleTags: uniq(s.style),
       tags: uniq([...(screen.tags ?? []), ...s.tags]),
       quality: Math.max(1, Math.min(5, Math.round(s.quality))),

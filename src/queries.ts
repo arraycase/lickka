@@ -22,9 +22,12 @@ export type ItemDto = Omit<Item, "embedding" | "searchText" | "imageKey" | "prev
   hasEmbedding: boolean;
   sourceName?: string;
   sourceUrl?: string | null;
+  sourceIconUrl?: string | null;
 };
 
-export function itemToDto(item: Item, source?: Pick<Source, "name" | "url"> | null): ItemDto {
+type SourceRef = { name: string; url: string | null; iconKey?: string | null };
+
+export function itemToDto(item: Item, source?: SourceRef | null): ItemDto {
   const storage = getStorage();
   const { embedding, searchText, imageKey, previewKey, thumbKey, ...rest } = item;
   return {
@@ -33,7 +36,13 @@ export function itemToDto(item: Item, source?: Pick<Source, "name" | "url"> | nu
     previewUrl: previewKey ? storage.url(previewKey) : imageKey ? storage.url(imageKey) : null,
     thumbUrl: thumbKey ? storage.url(thumbKey) : previewKey ? storage.url(previewKey) : null,
     hasEmbedding: Array.isArray(embedding) && embedding.length > 0,
-    ...(source ? { sourceName: source.name, sourceUrl: source.url } : {}),
+    ...(source
+      ? {
+          sourceName: source.name,
+          sourceUrl: source.url,
+          sourceIconUrl: source.iconKey ? storage.url(source.iconKey) : null,
+        }
+      : {}),
   };
 }
 
@@ -50,6 +59,18 @@ export interface SearchParams {
   collectionId?: string;
   parentId?: string;
   status?: string;
+  /** Screen patterns (any of). */
+  pattern?: string | string[];
+  /** UI elements on a screen (any of). */
+  element?: string | string[];
+  /** Free tag, e.g. "desktop", "mobile-web", "dark". */
+  tag?: string | string[];
+  /** App category of the source (any of). */
+  category?: string | string[];
+  captureId?: string;
+  /** Capture date (YYYY-MM-DD): one "version" of an app. */
+  version?: string;
+  sort?: "latest" | "oldest" | "quality" | "position";
   /** Text embedding of `q` (CLIP space) for semantic ranking, when available. */
   embedding?: number[] | null;
   limit?: number;
@@ -58,6 +79,9 @@ export interface SearchParams {
 
 const list = (v?: string | string[]) =>
   v === undefined || v === "" ? [] : (Array.isArray(v) ? v : v.split(",")).filter(Boolean);
+
+/** Postgres text[] literal parameter. */
+export const pgArray = (v: string[]) => sql`${"{" + v.map((x) => `"${x.replace(/(["\\])/g, "\\$1")}"`).join(",") + "}"}::text[]`;
 
 const vectorLiteral = (v: number[]) => `[${v.map((n) => Number(n.toFixed(6))).join(",")}]`;
 
@@ -76,6 +100,16 @@ export async function searchItems(p: SearchParams) {
   if (p.sourceId) where.push(eq(items.sourceId, p.sourceId));
   if (p.parentId) where.push(eq(items.parentId, p.parentId));
   if (p.status) where.push(eq(items.status, p.status));
+  const patterns = list(p.pattern);
+  if (patterns.length) where.push(sql`${items.patterns} && ${pgArray(patterns)}`);
+  const elements = list(p.element);
+  if (elements.length) where.push(sql`${items.elements} && ${pgArray(elements)}`);
+  const tagList = list(p.tag);
+  if (tagList.length) where.push(sql`${items.tags} && ${pgArray(tagList)}`);
+  const cats = list(p.category);
+  if (cats.length) where.push(inArray(sources.category, cats));
+  if (p.captureId) where.push(eq(items.captureId, p.captureId));
+  if (p.version) where.push(sql`to_char(${items.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD') = ${p.version}`);
   if (p.collectionId)
     where.push(
       sql`${items.id} IN (SELECT item_id FROM collection_items WHERE collection_id = ${p.collectionId})`,
@@ -103,11 +137,21 @@ export async function searchItems(p: SearchParams) {
   const cond = where.length ? and(...where) : undefined;
   const limit = Math.min(Math.max(p.limit ?? 40, 1), 200);
   const rows = await db
-    .select({ item: items, sourceName: sources.name, sourceUrl: sources.url })
+    .select({ item: items, sourceName: sources.name, sourceUrl: sources.url, sourceIcon: sources.iconKey })
     .from(items)
     .innerJoin(sources, eq(items.sourceId, sources.id))
     .where(cond)
-    .orderBy(...(score ? [desc(score)] : []), desc(items.createdAt), asc(items.position))
+    .orderBy(
+      ...(score ? [desc(score)] : []),
+      ...(p.sort === "oldest"
+        ? [asc(items.createdAt), asc(items.position)]
+        : p.sort === "position"
+          ? [asc(items.position), asc(items.createdAt)]
+          : p.sort === "quality"
+            ? [sql`${items.quality} DESC NULLS LAST`, desc(items.createdAt)]
+            : [desc(items.createdAt), asc(items.position)]),
+      asc(items.id),
+    )
     .limit(limit)
     .offset(p.offset ?? 0);
   const semantic = Boolean(q && p.embedding?.length);
@@ -117,6 +161,7 @@ export async function searchItems(p: SearchParams) {
       textCount: textMatchSql ? sql<number>`count(*) FILTER (WHERE ${textMatchSql})::int` : sql<number>`0`,
     })
     .from(items)
+    .innerJoin(sources, eq(items.sourceId, sources.id))
     .where(cond);
   return {
     /** Items considered. In semantic mode every embedded item is ranked, so this is the whole pool. */
@@ -124,7 +169,7 @@ export async function searchItems(p: SearchParams) {
     /** Items whose text matches the query (keyword hits); these rank first. */
     textMatches: q ? Number(textCount) : undefined,
     mode: semantic ? ("semantic" as const) : q ? ("text" as const) : ("browse" as const),
-    items: rows.map((r) => itemToDto(r.item, { name: r.sourceName, url: r.sourceUrl })),
+    items: rows.map((r) => itemToDto(r.item, { name: r.sourceName, url: r.sourceUrl, iconKey: r.sourceIcon })),
   };
 }
 
@@ -154,8 +199,12 @@ export async function getItem(id: string) {
     .from(collectionItems)
     .innerJoin(collections, eq(collectionItems.collectionId, collections.id))
     .where(eq(collectionItems.itemId, id));
+  const inFlows = await db.execute(sql`
+    SELECT f.id, f.name, f.type, fs.position FROM flow_steps fs JOIN flows f ON f.id = fs.flow_id
+    WHERE fs.item_id = ${row.item.parentId ?? id} ORDER BY f.created_at`);
   return {
     item: itemToDto(row.item, row.source),
+    flows: (inFlows as unknown as { rows: Array<{ id: string; name: string; type: string | null; position: number }> }).rows,
     source: row.source,
     capture,
     parent: parent ? itemToDto(parent) : null,
@@ -177,6 +226,7 @@ export async function similarItems(id: string, opts: { limit?: number; sameKind?
       item: items,
       sourceName: sources.name,
       sourceUrl: sources.url,
+      sourceIcon: sources.iconKey,
       distance: sql<number>`${items.embedding} <=> ${vec}`,
     })
     .from(items)
@@ -185,7 +235,7 @@ export async function similarItems(id: string, opts: { limit?: number; sameKind?
     .orderBy(sql`${items.embedding} <=> ${vec}`)
     .limit(Math.min(opts.limit ?? 24, 100));
   return rows.map((r) => ({
-    ...itemToDto(r.item, { name: r.sourceName, url: r.sourceUrl }),
+    ...itemToDto(r.item, { name: r.sourceName, url: r.sourceUrl, iconKey: r.sourceIcon }),
     similarity: Number((1 - Number(r.distance)).toFixed(4)),
   }));
 }
@@ -263,7 +313,11 @@ export async function getSource(id: string) {
     .from(items)
     .where(and(eq(items.sourceId, id), eq(items.kind, "screen")))
     .orderBy(asc(items.createdAt), asc(items.position));
-  return { source, captures: caps, screens: screens.map((s) => itemToDto(s, source)) };
+  return {
+    source: { ...source, iconUrl: source.iconKey ? getStorage().url(source.iconKey) : null },
+    captures: caps,
+    screens: screens.map((s) => itemToDto(s, source)),
+  };
 }
 
 export async function deleteSource(id: string) {
@@ -285,6 +339,7 @@ export async function listCollections() {
       collection: collections,
       count: sql<number>`count(${collectionItems.itemId})::int`,
       coverKey: sql<string | null>`(array_agg(${items.thumbKey} ORDER BY ${collectionItems.addedAt} DESC))[1]`,
+      coverKeys: sql<string[] | null>`(array_agg(${items.thumbKey} ORDER BY ${collectionItems.addedAt} DESC) FILTER (WHERE ${items.thumbKey} IS NOT NULL))[1:4]`,
     })
     .from(collections)
     .leftJoin(collectionItems, eq(collectionItems.collectionId, collections.id))
@@ -296,6 +351,7 @@ export async function listCollections() {
     ...r.collection,
     count: Number(r.count),
     coverUrl: r.coverKey ? storage.url(r.coverKey) : null,
+    coverUrls: (r.coverKeys ?? []).map((k) => storage.url(k)),
   }));
 }
 

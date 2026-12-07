@@ -11,6 +11,8 @@ export interface CaptureWebsitePayload {
   colorScheme?: "light" | "dark" | "both";
   maxHeight?: number;
   extractComponents?: boolean;
+  /** When this URL is one step of a flow: flow id per "viewport:scheme", and the step position. */
+  flow?: { ids: Record<string, string>; position: number };
 }
 
 export interface ImportImagePayload {
@@ -28,6 +30,9 @@ export interface ProcessUploadPayload {
   sourceId: string;
   fidelity: string;
   platform: string;
+  /** Add the screen to this flow at this position. */
+  flowId?: string;
+  position?: number;
 }
 
 export interface EnrichPayload {
