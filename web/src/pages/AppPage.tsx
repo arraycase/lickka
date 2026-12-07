@@ -158,6 +158,7 @@ export default function AppPage() {
                   value: d.device,
                   label: d.device === "desktop" ? "Desktop" : d.device === "tablet" ? "Tablet" : "Mobile",
                 }))}
+                className="h-10"
               />
             )}
             {data.versions.length > 0 && tab !== "tokens" && (

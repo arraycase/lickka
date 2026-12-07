@@ -71,7 +71,7 @@ function NavArrow({ side, onClick }: { side: "left" | "right"; onClick: () => vo
       onMouseDown={(e) => e.stopPropagation()}
       onClick={onClick}
       className={cx(
-        "glass absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-ink transition hover:scale-105 sm:grid",
+        "glass-chip absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-ink transition hover:scale-105 sm:grid",
         side === "left" ? "left-3" : "right-3",
       )}
       aria-label={side === "left" ? "Previous" : "Next"}
@@ -143,7 +143,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
           {parent && (
             <button
               onClick={() => modal.open(parent.id)}
-              className="glass inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium"
+              className="glass-chip inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium"
             >
               <ChevronLeft size={14} /> View in screen
             </button>
