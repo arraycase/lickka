@@ -1,0 +1,151 @@
+import { sql } from "drizzle-orm";
+import {
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+  vector,
+} from "drizzle-orm/pg-core";
+
+export const EMBEDDING_DIMS = 512;
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+/** Where something came from: a website, an app, an image page, an upload batch, a Figma file. */
+export const sources = pgTable("sources", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  platform: text("platform").notNull().default("unknown"),
+  name: text("name").notNull(),
+  url: text("url"),
+  domain: text("domain"),
+  fidelity: text("fidelity").notNull().default("inspiration"),
+  meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/** One capture run: a URL at a viewport/device + color scheme. */
+export const captures = pgTable(
+  "captures",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id").notNull().references(() => sources.id, { onDelete: "cascade" }),
+    pageUrl: text("page_url"),
+    device: text("device"),
+    viewportW: integer("viewport_w"),
+    viewportH: integer("viewport_h"),
+    scale: real("scale"),
+    colorScheme: text("color_scheme"),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index("captures_source_idx").on(t.sourceId)],
+);
+
+export type Bbox = { x: number; y: number; w: number; h: number };
+export type Swatch = { hex: string; share: number };
+
+/** Screens, sections and components all live here (kind + parentId). */
+export const items = pgTable(
+  "items",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    parentId: text("parent_id"),
+    sourceId: text("source_id").notNull().references(() => sources.id, { onDelete: "cascade" }),
+    captureId: text("capture_id").references(() => captures.id, { onDelete: "set null" }),
+    platform: text("platform").notNull().default("unknown"),
+    fidelity: text("fidelity").notNull().default("inspiration"),
+    type: text("type"),
+    title: text("title"),
+    description: text("description"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    patterns: text("patterns").array().notNull().default(sql`'{}'::text[]`),
+    elements: text("elements").array().notNull().default(sql`'{}'::text[]`),
+    styleTags: text("style_tags").array().notNull().default(sql`'{}'::text[]`),
+    colors: jsonb("colors").$type<Swatch[]>().notNull().default([]),
+    /** Measured spec: CSS-like styles for components, design tokens for screens. */
+    tokens: jsonb("tokens").$type<Record<string, unknown>>().notNull().default({}),
+    bbox: jsonb("bbox").$type<Bbox | null>(),
+    width: integer("width"),
+    height: integer("height"),
+    /** Pixels per point (CSS px / iOS pt / Android dp). */
+    scale: real("scale").notNull().default(1),
+    imageKey: text("image_key"),
+    previewKey: text("preview_key"),
+    thumbKey: text("thumb_key"),
+    html: text("html"),
+    textContent: text("text_content"),
+    phash: text("phash"),
+    quality: integer("quality"),
+    isUi: integer("is_ui").notNull().default(1),
+    /** pending | enriched | failed | skipped */
+    status: text("status").notNull().default("pending"),
+    error: text("error"),
+    searchText: text("search_text").notNull().default(""),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMS }),
+    pageUrl: text("page_url"),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("items_source_idx").on(t.sourceId),
+    index("items_parent_idx").on(t.parentId),
+    index("items_kind_idx").on(t.kind, t.createdAt),
+    index("items_fts_idx").using("gin", sql`to_tsvector('english', ${t.searchText})`),
+  ],
+);
+
+export const collections = pgTable("collections", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdAt: createdAt(),
+});
+
+export const collectionItems = pgTable(
+  "collection_items",
+  {
+    collectionId: text("collection_id")
+      .notNull()
+      .references(() => collections.id, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    note: text("note"),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.collectionId, t.itemId] })],
+);
+
+/** Durable job queue polled by the worker. */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    /** queued | running | done | failed */
+    status: text("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    progress: text("progress"),
+    lockedBy: text("locked_by"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("jobs_status_idx").on(t.status, t.createdAt)],
+);
+
+export type Source = typeof sources.$inferSelect;
+export type Capture = typeof captures.$inferSelect;
+export type Item = typeof items.$inferSelect;
+export type NewItem = typeof items.$inferInsert;
+export type Collection = typeof collections.$inferSelect;
+export type Job = typeof jobs.$inferSelect;

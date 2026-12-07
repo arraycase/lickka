@@ -1,0 +1,30 @@
+/** Smoke test for the MCP endpoint: pnpm tsx scripts/mcp-smoke.ts [url] */
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const url = process.argv[2] ?? "http://localhost:8787/mcp";
+const headers: Record<string, string> = process.env.API_TOKEN ? { Authorization: `Bearer ${process.env.API_TOKEN}` } : {};
+const client = new Client({ name: "smoke", version: "0.0.0" });
+await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }));
+const tools = await client.listTools();
+console.log("tools:", tools.tools.map((t) => t.name).join(", "));
+const text = (r: any) => r.content.find((c: any) => c.type === "text")?.text ?? "";
+const search = await client.callTool({ name: "search_designs", arguments: { query: "pricing cards", kind: "section", limit: 3 } });
+const parsed = JSON.parse(text(search));
+console.log("search total:", parsed.total, "top:", parsed.results.map((r: any) => `${r.type}:${r.title}`));
+const first = parsed.results[0];
+const got = await client.callTool({ name: "get_design", arguments: { id: first.id } });
+const detail = JSON.parse(text(got));
+const img = (got.content as any[]).find((c) => c.type === "image");
+console.log("get_design:", detail.type, detail.title, "| image:", img ? `${img.mimeType} ${Math.round(img.data.length * 0.75 / 1024)}KB` : "none", "| html chars:", detail.html?.length ?? 0);
+const comp = JSON.parse(text(await client.callTool({ name: "search_designs", arguments: { query: "primary button", kind: "component", limit: 1 } })));
+const cd = JSON.parse(text(await client.callTool({ name: "get_design", arguments: { id: comp.results[0].id, include_image: false } })));
+console.log("component spec:", JSON.stringify(cd.spec).slice(0, 200));
+const sim = JSON.parse(text(await client.callTool({ name: "find_similar", arguments: { id: first.id, limit: 3 } })));
+console.log("similar:", sim.map((s: any) => `${s.type}:${s.similarity}`));
+const src = JSON.parse(text(await client.callTool({ name: "list_sources", arguments: {} })));
+const tok = JSON.parse(text(await client.callTool({ name: "get_source", arguments: { id: src[0].id } })));
+console.log("tokens vars:", JSON.stringify(tok.design_tokens?.cssVariables));
+const col = JSON.parse(text(await client.callTool({ name: "save_to_collection", arguments: { id: first.id, collection: "Pricing ideas" } })));
+console.log("collection:", col);
+await client.close();

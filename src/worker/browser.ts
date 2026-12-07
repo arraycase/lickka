@@ -1,0 +1,226 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, devices, type Browser, type BrowserContext, type Page } from "playwright";
+import { config } from "../config.js";
+
+let browserPromise: Promise<Browser> | null = null;
+
+export function getBrowser(): Promise<Browser> {
+  if (!browserPromise) {
+    browserPromise = chromium.launch({
+      headless: true,
+      executablePath: config.worker.chromiumPath,
+      args: ["--hide-scrollbars", "--disable-blink-features=AutomationControlled"],
+    });
+  }
+  return browserPromise;
+}
+
+export async function closeBrowser() {
+  if (browserPromise) {
+    const b = await browserPromise;
+    browserPromise = null;
+    await b.close().catch(() => {});
+  }
+}
+
+export type ViewportName = "desktop" | "tablet" | "mobile";
+
+export const VIEWPORTS: Record<
+  ViewportName,
+  { device: string; viewport: { width: number; height: number }; deviceScaleFactor: number; isMobile: boolean; hasTouch: boolean; userAgent?: string }
+> = {
+  desktop: {
+    device: "Desktop 1440",
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  },
+  tablet: {
+    device: "iPad Pro 11",
+    viewport: devices["iPad Pro 11"].viewport,
+    deviceScaleFactor: devices["iPad Pro 11"].deviceScaleFactor,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: devices["iPad Pro 11"].userAgent,
+  },
+  mobile: {
+    device: "iPhone 15 Pro",
+    viewport: devices["iPhone 15 Pro"].viewport,
+    deviceScaleFactor: devices["iPhone 15 Pro"].deviceScaleFactor,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: devices["iPhone 15 Pro"].userAgent,
+  },
+};
+
+const DESKTOP_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+/** Saved login session for a site (created with `pnpm login <url>`), if any. */
+export function authStatePath(url: string): string | undefined {
+  try {
+    // in.pinterest.com → pinterest.com, so one login covers regional subdomains.
+    const parts = new URL(url).hostname.replace(/^www\./, "").split(".");
+    for (let i = 0; i <= parts.length - 2; i++) {
+      const file = path.join(config.dataDir, "auth", `${parts.slice(i).join(".")}.json`);
+      if (fs.existsSync(file)) return file;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function newContext(
+  vp: ViewportName,
+  colorScheme: "light" | "dark" = "light",
+  forUrl?: string,
+): Promise<BrowserContext> {
+  const browser = await getBrowser();
+  const v = VIEWPORTS[vp];
+  const ctx = await browser.newContext({
+    storageState: forUrl ? authStatePath(forUrl) : undefined,
+    viewport: v.viewport,
+    deviceScaleFactor: v.deviceScaleFactor,
+    isMobile: v.isMobile,
+    hasTouch: v.hasTouch,
+    userAgent: v.userAgent ?? DESKTOP_UA,
+    colorScheme,
+    reducedMotion: "reduce",
+    locale: "en-US",
+    ignoreHTTPSErrors: true,
+  });
+  // Functions passed to page.evaluate may reference esbuild's __name helper (tsx keepNames).
+  await ctx.addInitScript({ content: "globalThis.__name = globalThis.__name || ((f) => f);" });
+  return ctx;
+}
+
+const CONSENT_TEXT =
+  /^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|i accept|got it|ok(ay)?|continue|accept & close|consent|alle akzeptieren|tout accepter|aceptar( todo)?)$/i;
+
+/** Clicks typical cookie/consent buttons (main page + consent iframes), then hides leftovers. */
+export async function dismissOverlays(page: Page) {
+  for (const frame of page.frames()) {
+    try {
+      const buttons = frame.getByRole("button", { name: CONSENT_TEXT });
+      const count = await buttons.count();
+      for (let i = 0; i < Math.min(count, 2); i++) {
+        await buttons.nth(i).click({ timeout: 1500 }).catch(() => {});
+      }
+    } catch {
+      /* frame detached */
+    }
+  }
+  // Fallback: hide fixed/sticky overlays that talk about cookies/consent/privacy.
+  await page
+    .evaluate(() => {
+      for (const el of Array.from(document.querySelectorAll("body *"))) {
+        const cs = getComputedStyle(el);
+        if ((cs.position === "fixed" || cs.position === "sticky") && el.getBoundingClientRect().top > 80) {
+          const t = (el as HTMLElement).innerText || "";
+          if (/cookie|consent|gdpr|privacy settings|we use cookies/i.test(t) && t.length < 1500)
+            (el as HTMLElement).style.setProperty("display", "none", "important");
+        }
+      }
+    })
+    .catch(() => {});
+  await page
+    .addStyleTag({
+      content: `[id*="cookie" i][class], [class*="cookie-banner" i], [class*="consent" i][class*="banner" i],
+        #onetrust-banner-sdk, #onetrust-consent-sdk, .cc-window, #CybotCookiebotDialog, [aria-label*="cookie" i][role="dialog"]
+        { display: none !important; }`,
+    })
+    .catch(() => {});
+}
+
+/** Scrolls through the page so lazy-loaded content renders, then returns to the top. */
+export async function autoScroll(page: Page, maxHeight: number) {
+  await page.evaluate(async (max) => {
+    const step = Math.max(200, Math.floor(window.innerHeight * 0.8));
+    for (let y = 0; y < Math.min(document.documentElement.scrollHeight, max); y += step) {
+      window.scrollTo(0, y);
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    window.scrollTo(0, 0);
+  }, maxHeight);
+  await page.waitForTimeout(600);
+  await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => {});
+}
+
+export const FREEZE_CSS = `*, *::before, *::after {
+  animation-duration: 0s !important; animation-delay: 0s !important;
+  transition-duration: 0s !important; transition-delay: 0s !important;
+  caret-color: transparent !important; scroll-behavior: auto !important; }
+::-webkit-scrollbar { display: none !important; }`;
+
+/**
+ * Full-page screenshots render sticky/fixed elements at odd positions (especially with mobile
+ * emulation). Pin them into the document flow at the top-of-page position instead.
+ */
+export async function pinFixedElements(page: Page) {
+  await page
+    .evaluate(() => {
+      window.scrollTo(0, 0);
+      for (const el of Array.from(document.querySelectorAll("body *")) as HTMLElement[]) {
+        const pos = getComputedStyle(el).position;
+        if (pos === "sticky") el.style.setProperty("position", "relative", "important");
+        else if (pos === "fixed") {
+          const r = el.getBoundingClientRect();
+          el.style.setProperty("position", "absolute", "important");
+          el.style.setProperty("top", `${r.top + window.scrollY}px`, "important");
+          el.style.setProperty("bottom", "auto", "important");
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+let extractorSource: string | null = null;
+
+/** Runs extract-page.js in the page. */
+export async function extractPage(page: Page, opts: { maxHeight: number; maxComponents?: number }) {
+  extractorSource ??= fs.readFileSync(path.join(here, "extract-page.js"), "utf8").trim().replace(/;?\s*$/, "");
+  return page.evaluate(`${extractorSource}(${JSON.stringify(opts)})`) as Promise<PageExtract>;
+}
+
+export interface ExtractedSection {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tag: string;
+  role: string | null;
+  id: string | null;
+  heading: string | null;
+  guess: string;
+  text: string;
+  html: string;
+}
+
+export interface ExtractedComponent {
+  type: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  styles: Record<string, string>;
+  html: string;
+}
+
+export interface PageExtract {
+  title: string;
+  url: string;
+  viewport: { w: number; h: number };
+  docWidth: number;
+  docHeight: number;
+  meta: { description: string | null; themeColor: string | null; ogImage: string | null; lang: string | null };
+  sections: ExtractedSection[];
+  components: ExtractedComponent[];
+  tokens: Record<string, unknown>;
+  text: string;
+}

@@ -1,0 +1,60 @@
+import "dotenv/config";
+import path from "node:path";
+
+const env = process.env;
+
+/** Central configuration, read from environment variables (see .env.example). */
+export const config = {
+  /** Postgres connection string. When empty, an embedded PGlite database is used (local mode). */
+  databaseUrl: env.DATABASE_URL || env.NETLIFY_DATABASE_URL || "",
+  /** Folder for local data: embedded database + image files. */
+  dataDir: path.resolve(env.DATA_DIR ?? "./data"),
+
+  storage: {
+    /** "local" (files on disk) or "r2" (Cloudflare R2 / any S3-compatible bucket). */
+    driver: (env.STORAGE_DRIVER ?? (env.R2_BUCKET ? "r2" : "local")) as "local" | "r2",
+    r2: {
+      accountId: env.R2_ACCOUNT_ID ?? "",
+      accessKeyId: env.R2_ACCESS_KEY_ID ?? "",
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY ?? "",
+      bucket: env.R2_BUCKET ?? "",
+      endpoint: env.R2_ENDPOINT ?? "",
+      /** Public base URL of the bucket (r2.dev or custom domain). If empty, files are proxied by the API. */
+      publicBaseUrl: (env.R2_PUBLIC_BASE_URL ?? "").replace(/\/$/, ""),
+    },
+  },
+
+  server: {
+    port: Number(env.PORT ?? 8787),
+    /** Public URL of the API/web app, used to build absolute image URLs (MCP results). */
+    publicUrl: (env.PUBLIC_URL ?? `http://localhost:${env.PORT ?? 8787}`).replace(/\/$/, ""),
+    /** When set, every /api and /mcp request must send `Authorization: Bearer <token>` (or ?token=). */
+    apiToken: env.API_TOKEN ?? "",
+  },
+
+  claude: {
+    apiKey: env.ANTHROPIC_API_KEY ?? "",
+    model: env.CLAUDE_MODEL ?? "claude-opus-5-5",
+    effort: (env.CLAUDE_EFFORT ?? "low") as "low" | "medium" | "high" | "xhigh" | "max",
+    /** Max section crops sent to Claude per page (each costs ~1-5k input tokens). */
+    maxSectionsPerCall: Number(env.CLAUDE_MAX_SECTIONS ?? 12),
+  },
+
+  embeddings: {
+    /** "clip" = local CLIP model (free, ~150 MB download on first use); "off" = disabled. */
+    mode: (env.EMBEDDINGS ?? "clip") as "clip" | "off",
+    model: env.CLIP_MODEL ?? "Xenova/clip-vit-base-patch32",
+    cacheDir: path.resolve(env.MODEL_CACHE_DIR ?? "./data/models"),
+  },
+
+  worker: {
+    /** Run the job worker inside the server process (local mode default). */
+    embedded: (env.EMBEDDED_WORKER ?? (env.DATABASE_URL || env.NETLIFY_DATABASE_URL ? "false" : "true")) === "true",
+    pollMs: Number(env.WORKER_POLL_MS ?? 2000),
+    concurrency: Number(env.WORKER_CONCURRENCY ?? 2),
+    /** Optional path to a Chromium binary for Playwright. */
+    chromiumPath: env.CHROMIUM_PATH || undefined,
+  },
+};
+
+export type Config = typeof config;

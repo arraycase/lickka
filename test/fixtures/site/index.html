@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Orbit — Analytics for product teams</title>
+<meta name="description" content="Fixture landing page used by the design-library tests." />
+<meta name="theme-color" content="#4f46e5" />
+<style>
+  :root { --brand: #4f46e5; --ink: #0f172a; --muted: #64748b; --radius: 14px; --surface: #f8fafc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, sans-serif; color: var(--ink); background: #fff; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  header { position: sticky; top: 0; background: rgba(255,255,255,.9); border-bottom: 1px solid #e2e8f0; }
+  nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  nav a { color: var(--muted); text-decoration: none; margin: 0 12px; font-size: 15px; }
+  .btn { display: inline-block; background: var(--brand); color: #fff; padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 15px; border: 0; }
+  .btn.secondary { background: #fff; color: var(--ink); border: 1px solid #cbd5e1; }
+  .hero { padding: 96px 0 80px; text-align: center; background: linear-gradient(180deg, #eef2ff, #fff); }
+  .hero h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 16px; }
+  .hero p { font-size: 20px; color: var(--muted); max-width: 640px; margin: 0 auto 32px; }
+  .badge { display: inline-block; background: #e0e7ff; color: var(--brand); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; margin-bottom: 20px; }
+  section { padding: 80px 0; }
+  h2 { font-size: 36px; margin: 0 0 32px; letter-spacing: -0.01em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .card { background: var(--surface); border: 1px solid #e2e8f0; border-radius: var(--radius); padding: 24px; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .card h3 { margin: 0 0 8px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+  .logos { display: flex; gap: 48px; justify-content: center; opacity: .6; font-weight: 700; font-size: 22px; padding: 32px 0; }
+  .pricing .card { text-align: center; }
+  .price { font-size: 44px; font-weight: 800; margin: 12px 0; }
+  .featured { background: var(--ink); color: #fff; }
+  .featured p { color: #cbd5e1; }
+  details { border-bottom: 1px solid #e2e8f0; padding: 18px 0; font-size: 17px; }
+  footer { background: var(--ink); color: #94a3b8; padding: 48px 0; font-size: 14px; }
+  input[type=email] { padding: 12px 14px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 15px; width: 280px; }
+  #cookie-banner { position: fixed; bottom: 16px; left: 16px; right: 16px; background: #111; color: #fff; padding: 16px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .hero h1 { font-size: 38px; } nav .links { display: none; } }
+  @media (prefers-color-scheme: dark) { body { background: #0b1020; color: #e2e8f0; } .card { background: #111827; border-color: #1f2937; } .hero { background: linear-gradient(180deg, #1e1b4b, #0b1020); } header { background: rgba(11,16,32,.9); border-color: #1f2937; } }
+</style>
+</head>
+<body>
+  <header><div class="wrap"><nav><strong>◎ Orbit</strong><div class="links"><a href="#">Product</a><a href="#">Pricing</a><a href="#">Docs</a></div><a class="btn" href="#">Start free</a></nav></div></header>
+  <main>
+    <div class="hero"><div class="wrap"><span class="badge">New · Funnels 2.0</span><h1>Understand every step<br />your users take</h1><p>Orbit turns raw events into clear funnels, retention curves and answers — without SQL.</p><a class="btn" href="#">Get started</a> <a class="btn secondary" href="#">Book a demo</a></div></div>
+    <div class="wrap logos" aria-label="Trusted by"><span>ACME</span><span>Globex</span><span>Initech</span><span>Umbrella</span><span>Hooli</span></div>
+    <section class="features"><div class="wrap"><h2>Everything you need to grow</h2><div class="grid">
+      <div class="card"><h3>Funnels</h3><p>See where users drop off and why, segmented by any property.</p></div>
+      <div class="card"><h3>Retention</h3><p>Cohort curves that update in real time as events arrive.</p></div>
+      <div class="card"><h3>Session replay</h3><p>Watch the exact journey behind every metric.</p></div>
+    </div></div></section>
+    <section class="pricing"><div class="wrap"><h2>Simple pricing</h2><div class="grid">
+      <div class="card"><h3>Starter</h3><div class="price">$0</div><p>Up to 10k events per month</p><br /><a class="btn secondary" href="#">Choose</a></div>
+      <div class="card featured"><h3>Growth</h3><div class="price">$49</div><p>Per month, billed annually</p><br /><a class="btn" href="#">Choose</a></div>
+      <div class="card"><h3>Scale</h3><div class="price">$199</div><p>Per month, unlimited seats</p><br /><a class="btn secondary" href="#">Choose</a></div>
+    </div></div></section>
+    <section class="faq"><div class="wrap"><h2>Frequently asked questions</h2>
+      <details><summary>Do I need to write SQL?</summary>No.</details>
+      <details><summary>Can I self-host?</summary>Yes, on the Scale plan.</details>
+      <details><summary>Is there a free trial?</summary>The Starter plan is free forever.</details>
+    </div></section>
+    <section class="cta"><div class="wrap" style="text-align:center"><h2>Get the newsletter</h2><form><input type="email" placeholder="you@company.com" /> <button class="btn" type="submit">Subscribe</button></form></div></section>
+  </main>
+  <footer><div class="wrap">© 2026 Orbit Inc · Privacy · Terms</div></footer>
+  <div id="cookie-banner" role="dialog"><span>We use cookies to improve your experience.</span><button class="btn">Accept all</button></div>
+  <script>document.querySelector('#cookie-banner button').onclick = () => document.querySelector('#cookie-banner').remove();</script>
+</body>
+</html>
