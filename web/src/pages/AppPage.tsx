@@ -332,7 +332,7 @@ function AppSections({ appId, version, device }: { appId: string; version: strin
     <div className="space-y-12">
       <div className="no-scrollbar -mt-1 flex gap-1.5 overflow-x-auto">
         {types.map((t) => (
-          <a key={t} href={`#sec-${t}`} className="glass inline-flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium">
+          <a key={t} href={`#sec-${t}`} className="pill-flat inline-flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium">
             {label(t)} <span className="ml-1.5 opacity-45">{groups.get(t)!.length}</span>
           </a>
         ))}

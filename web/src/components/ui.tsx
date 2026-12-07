@@ -152,7 +152,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Pill tabs in a floating glass capsule (Mobbin's Apps / Screens / UI Elements / Flows). */
+/** Pill tabs on a flat grey track (Mobbin's Apps / Screens / UI Elements / Flows). No shadows. */
 export function Tabs<T extends string>({
   value,
   options,
@@ -177,8 +177,9 @@ export function Tabs<T extends string>({
           </>
         ),
       }))}
-      className={cx("glass h-10", className)}
+      className={cx("pill-flat h-10", className)}
       itemClass="px-4 text-[14px]"
+      thumbClass="thumb-flat"
     />
   );
 }
@@ -190,12 +191,14 @@ function PillGroup<T extends string>({
   onChange,
   className,
   itemClass,
+  thumbClass = "glass-thumb",
 }: {
   value: T;
   options: Array<{ value: T; label: ReactNode }>;
   onChange: (v: T) => void;
   className?: string;
   itemClass?: string;
+  thumbClass?: string;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
@@ -213,7 +216,7 @@ function PillGroup<T extends string>({
       {thumb && (
         <span
           aria-hidden
-          className="glass-thumb absolute bottom-[3px] top-[3px] rounded-full transition-[left,width] duration-300 ease-[cubic-bezier(.3,1.3,.5,1)]"
+          className={cx(thumbClass, "absolute bottom-[3px] top-[3px] rounded-full transition-[left,width] duration-300 ease-[cubic-bezier(.3,1.3,.5,1)]")}
           style={{ left: thumb.left, width: thumb.width }}
         />
       )}
