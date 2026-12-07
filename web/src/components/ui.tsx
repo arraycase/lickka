@@ -27,7 +27,7 @@ export function Button({
         size === "lg" && "h-11 px-5 text-[15px]",
         variant === "primary" && "btn-ink text-white",
         variant === "secondary" && "bg-surface text-ink hover:bg-surface-2",
-        variant === "glass" && "glass text-ink",
+        variant === "glass" && "glass text-ink hover:brightness-[1.02]",
         variant === "outline" && "border border-line-2 bg-white text-ink hover:bg-hover",
         variant === "ghost" && "text-ink-2 hover:bg-surface",
         variant === "danger" && "bg-red-50 text-red-600 hover:bg-red-100",
@@ -152,7 +152,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Pill tabs on a flat grey track, like the segmented control (Apps / Screens / UI Elements / Flows). */
+/** Pill tabs in a floating glass capsule (Mobbin's Apps / Screens / UI Elements / Flows). */
 export function Tabs<T extends string>({
   value,
   options,
@@ -177,7 +177,7 @@ export function Tabs<T extends string>({
           </>
         ),
       }))}
-      className={cx("glass-well h-10", className)}
+      className={cx("glass h-10", className)}
       itemClass="px-4 text-[14px]"
     />
   );

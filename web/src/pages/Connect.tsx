@@ -57,7 +57,7 @@ export default function ConnectPage() {
           On the main endpoint, agents can also pass <code className="glass-well rounded px-1">project</code> to any search or list tool.
         </p>
         {projects && projects.length > 0 ? (
-          <div className="tile divide-y divide-black/[0.05] overflow-hidden rounded-[24px]">
+          <div className="glass divide-y divide-black/[0.05] overflow-hidden rounded-[24px]">
             {projects.map((p) => (
               <div key={p.id} className="grid gap-1 px-5 py-3.5 sm:grid-cols-[200px_1fr] sm:gap-4">
                 <Link to={`/projects/${p.slug}`} className="text-[13.5px] font-medium hover:underline">{p.name}</Link>
@@ -73,7 +73,7 @@ export default function ConnectPage() {
       </section>
       <section className="space-y-3">
         <h2 className="text-[17px] font-semibold">Tools</h2>
-        <div className="tile divide-y divide-black/[0.05] overflow-hidden rounded-[24px]">
+        <div className="glass divide-y divide-black/[0.05] overflow-hidden rounded-[24px]">
           {tools.map(([name, desc]) => (
             <div key={name} className="grid gap-1 px-5 py-3.5 sm:grid-cols-[240px_1fr] sm:gap-4">
               <code className="font-mono text-[12.5px] font-medium">{name}</code>
