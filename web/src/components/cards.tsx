@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { fileUrl, type App, type FlowSummary, type Item, type Preview } from "../api";
-import { copyImage } from "../hooks";
+import { fileUrl, type App, type FlowSummary, type Item, type Preview, type SectionInfo } from "../api";
+import { copyImage, useApi, useInView, usePaged } from "../hooks";
 import { useModal } from "../modal";
 import { label } from "../taxonomy";
 import { ArrowRight, CopyIcon } from "./icons";
@@ -98,7 +98,7 @@ export function ScreenCard({
                 toast("Copy failed — try Download");
               }
             }}
-            className="grid h-8 w-8 place-items-center rounded-full bg-white/95 text-ink shadow-[0_1px_4px_rgba(0,0,0,0.18)] hover:bg-white"
+            className="glass-chip grid h-8 w-8 place-items-center rounded-full text-ink"
           >
             <CopyIcon size={15} />
           </button>
@@ -154,8 +154,58 @@ export function ScreenGrid({ items, device, showApp = true }: { items: Item[]; d
 
 /* ------------------------------------------------------------ UI elements */
 
+/** A web page section: full-width crop shown like a mini page, with its measured layout. */
+export function SectionCard({ item, list, showApp = true }: { item: Item; list?: string[]; showApp?: boolean }) {
+  const modal = useModal();
+  const info = (item.tokens as { section?: SectionInfo }).section;
+  return (
+    <div className="group min-w-0">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => modal.open(item.id, list)}
+        onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
+        className="tile relative aspect-[16/10] cursor-zoom-in overflow-hidden rounded-[22px] transition-[filter] hover:brightness-[0.98]"
+      >
+        <div className="absolute inset-0 flex items-center justify-center p-[5%]">
+          <div className="max-h-full w-full overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_0.5px_rgba(0,0,0,0.08),0_8px_24px_-10px_rgba(0,0,0,0.22)]">
+            <Img src={item.thumbUrl} alt={item.title ?? ""} className="block w-full" />
+          </div>
+        </div>
+        <div className="absolute right-2.5 top-2.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <SaveMenu itemId={item.id} variant="icon" />
+        </div>
+      </div>
+      <div className="mt-2.5 space-y-2 px-0.5">
+        <div className="flex flex-wrap items-center gap-1">
+          {item.type && <Tag>{label(item.type)}</Tag>}
+          {info?.layout && info.layout !== "stack" && <Tag className="bg-transparent text-muted">{LAYOUT_LABEL[info.layout] ?? info.layout}</Tag>}
+          {info?.background && (
+            <span title={`Background ${info.background}`} className="ml-0.5 h-3.5 w-3.5 rounded-full ring-1 ring-black/10" style={{ background: info.background }} />
+          )}
+        </div>
+        {showApp && item.sourceName && (
+          <Link to={`/app/${item.sourceId}`} className="flex min-w-0 items-center gap-2 text-[14px] font-medium hover:underline">
+            <AppIcon url={item.sourceIconUrl} name={item.sourceName} size={22} />
+            <span className="truncate">{item.sourceName}</span>
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export const LAYOUT_LABEL: Record<string, string> = {
+  grid: "Grid",
+  split: "Split",
+  centered: "Centered",
+  "two-column": "2 columns",
+  stack: "Stacked",
+};
+
 export function ElementCard({ item, list, showApp = true }: { item: Item; list?: string[]; showApp?: boolean }) {
   const modal = useModal();
+  if (item.kind === "section") return <SectionCard item={item} list={list} showApp={showApp} />;
   const pt = item.width ? item.width / (item.scale || 1) : null;
   return (
     <div className="group min-w-0">
@@ -164,7 +214,7 @@ export function ElementCard({ item, list, showApp = true }: { item: Item; list?:
         tabIndex={0}
         onClick={() => modal.open(item.id, list)}
         onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
-        className="relative flex aspect-[4/3] cursor-zoom-in items-center justify-center overflow-hidden rounded-2xl bg-surface p-6 transition-shadow hover:shadow-[0_6px_24px_rgba(0,0,0,0.08)]"
+        className="tile relative flex aspect-[4/3] cursor-zoom-in items-center justify-center overflow-hidden rounded-[22px] p-6 transition-[filter] hover:brightness-[0.98]"
       >
         <Img
           src={item.thumbUrl}
@@ -175,7 +225,7 @@ export function ElementCard({ item, list, showApp = true }: { item: Item; list?:
           <SaveMenu itemId={item.id} variant="icon" />
         </div>
         {pt && (
-          <span className="absolute bottom-2 left-2 rounded-md bg-white/90 px-1.5 py-0.5 font-mono text-[10px] text-muted opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="glass-chip absolute bottom-2 left-2 rounded-full px-2 py-0.5 font-mono text-[10px] text-ink-2 opacity-0 transition-opacity group-hover:opacity-100">
             {Math.round(pt)}×{Math.round((item.height ?? 0) / (item.scale || 1))}
           </span>
         )}
@@ -226,7 +276,7 @@ export function AppCard({ app }: { app: App }) {
     <Link to={`/app/${app.id}`} className="group block min-w-0">
       <div
         className={cx(
-          "relative overflow-hidden rounded-3xl bg-surface transition-colors group-hover:bg-surface-2",
+          "tile relative overflow-hidden rounded-[28px] transition-[filter] group-hover:brightness-[0.98]",
           web ? "aspect-[16/11]" : "aspect-[4/3.3]",
         )}
       >
@@ -272,7 +322,7 @@ export function FlowCard({ flow, showApp = true }: { flow: FlowSummary; showApp?
   const desktop = steps[0] && frameOf({ ...steps[0], platform: flow.platform }).device !== "phone";
   return (
     <Link to={`/flow/${flow.id}`} className="group block min-w-0">
-      <div className="relative aspect-[16/10] overflow-hidden rounded-3xl bg-surface transition-colors group-hover:bg-surface-2">
+      <div className="tile relative aspect-[16/10] overflow-hidden rounded-[28px] transition-[filter] group-hover:brightness-[0.98]">
         {desktop ? (
           <div className="absolute inset-0">
             {steps.slice(0, 2).map((p, i) => (
@@ -349,5 +399,96 @@ export function GridSkeleton({ kind = "phone", n = 10 }: { kind?: "phone" | "des
         </div>
       ))}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------ shared blocks */
+
+/** 2×2 cover mosaic used by collections and projects. */
+export function Mosaic({ urls, className }: { urls: string[]; className?: string }) {
+  return (
+    <div className={cx("tile grid aspect-[16/11] grid-cols-2 grid-rows-2 gap-1.5 overflow-hidden rounded-[28px] p-1.5", className)}>
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="flex min-h-0 items-center justify-center overflow-hidden rounded-[22px] bg-white/60 p-2.5 shadow-[inset_0_0_0_0.5px_rgba(0,0,0,0.05)]">
+          {urls[i] && (
+            <img
+              src={fileUrl(urls[i])}
+              alt=""
+              loading="lazy"
+              className="max-h-full max-w-full rounded-[6px] object-contain shadow-[0_0_0_0.5px_rgba(0,0,0,0.06)]"
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Infinite list of items from an /api/items path, rendered as screens or elements. */
+export function PagedItems({ path, as, empty, showApp = true }: { path: string; as: "screens" | "elements"; empty?: React.ReactNode; showApp?: boolean }) {
+  const paged = usePaged<{ total: number; items: Item[] }, Item>(path, (p) => ({ rows: p.items, total: p.total }));
+  const sentinel = useInView(paged.more);
+  return (
+    <>
+      {paged.rows.length === 0 && paged.loading && <GridSkeleton kind={as === "screens" ? "phone" : "card"} n={as === "screens" ? 10 : 6} />}
+      {paged.rows.length === 0 && !paged.loading && empty}
+      {paged.rows.length > 0 &&
+        (as === "screens" ? <ScreenGrid items={paged.rows} showApp={showApp} /> : <ElementGrid items={paged.rows} showApp={showApp} />)}
+      <div ref={sentinel} className="h-16" />
+    </>
+  );
+}
+
+/**
+ * Mobbin-style explore cards: one card per section type with two stacked previews and a
+ * count. Clicking opens that type's grid.
+ */
+export function SectionTypeExplore({ counts, query, onPick }: { counts: Record<string, number>; query: string; onPick: (type: string) => void }) {
+  const types = SECTION_ORDER.filter((t) => counts[t]);
+  return (
+    <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
+      {types.map((t) => (
+        <SectionTypeCard key={t} type={t} count={counts[t]} query={query} onPick={onPick} />
+      ))}
+    </div>
+  );
+}
+
+const SECTION_ORDER = [
+  "navigation", "hero", "logo-cloud", "features", "feature-detail", "how-it-works", "stats", "testimonials", "social-proof",
+  "pricing", "comparison", "faq", "cta", "newsletter", "integrations", "team", "blog-list", "contact", "content", "footer", "other",
+];
+
+function SectionTypeCard({ type, count, query, onPick }: { type: string; count: number; query: string; onPick: (t: string) => void }) {
+  const { data } = useApi<{ items: Item[] }>(`/api/items${query}${query ? "&" : "?"}kind=section&type=${type}&limit=2`);
+  const [a, b] = data?.items ?? [];
+  return (
+    <button onClick={() => onPick(type)} className="group block min-w-0 text-left">
+      <div className="tile relative aspect-[16/10] overflow-hidden rounded-[28px] transition-[filter] group-hover:brightness-[0.98]">
+        <div className="absolute inset-0 flex flex-col justify-center p-[6%]">
+          {b && (
+            <div className="relative ml-[12%] max-h-[42%] shrink-0 overflow-hidden rounded-[10px] bg-white opacity-90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.08),0_6px_18px_-8px_rgba(0,0,0,0.2)]">
+              <Img src={b.thumbUrl} className="block w-full" />
+            </div>
+          )}
+          {a && (
+            <div
+              className={cx(
+                "relative z-10 mr-[12%] max-h-[58%] shrink-0 overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_0.5px_rgba(0,0,0,0.08),0_12px_30px_-10px_rgba(0,0,0,0.3)]",
+                b && "-mt-[5%]",
+              )}
+            >
+              <Img src={a.thumbUrl} className="block w-full" />
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 px-0.5">
+        <div className="text-[16px] font-semibold tracking-[-0.01em]">{label(type)}</div>
+        <div className="text-[14px] text-muted">
+          {count} {count === 1 ? "section" : "sections"}
+        </div>
+      </div>
+    </button>
   );
 }

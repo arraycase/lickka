@@ -13,7 +13,7 @@ const parseUrls = (s: string) =>
     .map((u) => u.trim())
     .filter((u) => u && !u.startsWith("#"));
 
-const field = "w-full rounded-xl bg-surface px-3.5 text-[14px] outline-none ring-ink/10 placeholder:text-faint focus:bg-white focus:ring-2";
+const field = "glass-well w-full rounded-xl px-3.5 text-[14px] outline-none ring-ink/10 placeholder:text-faint focus:bg-white focus:ring-2";
 const labelCls = "mb-1.5 block text-[13px] font-medium";
 
 export function AddDialog({ open, onClose, defaultApp }: { open: boolean; onClose: () => void; defaultApp?: App | null }) {
@@ -65,7 +65,7 @@ function FlowFields({
 }) {
   const tax = useTaxonomy();
   return (
-    <div className="rounded-2xl bg-surface p-4">
+    <div className="tile rounded-2xl p-4">
       <label className="flex cursor-pointer items-center justify-between gap-3">
         <span>
           <span className="block text-[13px] font-medium">Save as a flow</span>
@@ -164,7 +164,7 @@ function WebsiteForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: 
                   type="button"
                   key={v}
                   onClick={() => setViewports((p) => (on ? p.filter((x) => x !== v) : [...p, v]))}
-                  className={cx("h-9 rounded-full px-3.5 text-[13px] font-medium", on ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-2")}
+                  className={cx("h-9 rounded-full px-3.5 text-[13px] font-medium", on ? "btn-ink text-white" : "glass text-ink-2 hover:text-ink")}
                 >
                   {l}
                 </button>
@@ -246,7 +246,7 @@ function ImageForm({ onDone }: { onDone: () => void }) {
         />
         <p className="mt-1.5 text-xs text-muted">
           Pinterest, Dribbble and Behance images are upgraded to the largest size. For pages behind a login, run{" "}
-          <code className="rounded bg-surface px-1">pnpm cli login &lt;site&gt;</code> once.
+          <code className="glass-well rounded px-1">pnpm cli login &lt;site&gt;</code> once.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-6">

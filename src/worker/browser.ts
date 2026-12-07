@@ -199,6 +199,26 @@ export interface ExtractedSection {
   guess: string;
   text: string;
   html: string;
+  /** Measured layout facts: used for classification and kept as section metadata. */
+  info: SectionInfo | null;
+  styleTags: string[];
+}
+
+export interface SectionInfo {
+  layout: "grid" | "split" | "centered" | "two-column" | "stack";
+  columns: number;
+  repeats: number;
+  align: "center" | "left";
+  background: string | null;
+  theme: "dark" | "light";
+  gradient: boolean;
+  backgroundImage: boolean;
+  heading: string | null;
+  headingSize: number | null;
+  headingFont: string | null;
+  subheading: string | null;
+  counts: Record<string, number>;
+  height: number;
 }
 
 export interface ExtractedComponent {

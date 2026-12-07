@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { guessCategory, pageStyleTags } from "../lib/classify.js";
 import { config } from "../config.js";
 import { getDb } from "../db/client.js";
 import { items, sources, type Item } from "../db/schema.js";
@@ -145,15 +146,31 @@ export async function enrichItem(itemId: string, progress: (m: string) => Promis
       if (/about/.test(path)) patterns.push("about");
       if (/contact/.test(path)) patterns.push("contact");
     }
+    const sectionItems = children.filter((c) => c.kind === "section");
+    const styleTags = screen.platform === "web" && sectionItems.length ? pageStyleTags(sectionItems, screen.colors ?? []) : [];
     await db
       .update(items)
       .set({
         status: "skipped",
         elements,
         patterns,
+        ...(styleTags.length && !screen.styleTags.length ? { styleTags } : {}),
         ...(screen.type ? {} : { type: patterns[0] ?? null }),
       })
       .where(eq(items.id, itemId));
+    // A site with no category yet gets a rule-based one from its words (Claude can overwrite it).
+    if (screen.platform === "web") {
+      const [src] = await db.select().from(sources).where(eq(sources.id, screen.sourceId));
+      if (src && !src.category) {
+        const meta = (screen.tokens as { meta?: { description?: string | null } }).meta;
+        const category = guessCategory({ title: src.name, description: meta?.description ?? src.tagline, text: screen.textContent });
+        if (category)
+          await db
+            .update(sources)
+            .set({ category, meta: { ...(src.meta as object), categoryFrom: "rules" } })
+            .where(eq(sources.id, src.id));
+      }
+    }
   }
 
   if (embeddingsEnabled()) {

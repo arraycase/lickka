@@ -15,6 +15,13 @@
       "when": 1796631012475,
       "tag": "0001_apps_flows",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796645643696,
+      "tag": "0002_sections_projects",
+      "breakpoints": true
     }
   ]
 }

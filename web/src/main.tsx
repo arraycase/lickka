@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Link, Navigate, NavLink, Outlet, RouterProvider, useLocation } from "react-router";
 import { setToken, type Facets, type Job } from "./api";
 import { AddDialog } from "./components/AddDialog";
-import { ActivityIcon, BookmarkIcon, PlugIcon, PlusIcon, SearchIcon } from "./components/icons";
+import { ActivityIcon, BookmarkIcon, FolderIcon, PlugIcon, PlusIcon, SearchIcon } from "./components/icons";
 import { ItemModal } from "./components/ItemModal";
 import { SearchPalette, useBrowseBase } from "./components/SearchPalette";
 import { Button, Dialog, IconButton, ToastHost, cx } from "./components/ui";
@@ -16,12 +16,13 @@ import Browse from "./pages/Browse";
 import CollectionsPage, { CollectionPage } from "./pages/Collections";
 import ConnectPage from "./pages/Connect";
 import FlowPage from "./pages/FlowPage";
+import ProjectsPage, { ProjectPage } from "./pages/Projects";
 import { PLATFORM_LABEL, TaxonomyProvider } from "./taxonomy";
 
 function Logo() {
   return (
     <Link to="/" className="flex shrink-0 items-center gap-2" aria-label="Design Library home">
-      <span className="grid h-8 w-8 grid-cols-2 gap-[3px] rounded-[9px] bg-ink p-[7px]">
+      <span className="btn-ink grid h-8 w-8 grid-cols-2 gap-[3px] rounded-[9px] p-[7px]">
         <span className="row-span-2 rounded-[2px] bg-white" />
         <span className="rounded-[2px] bg-white" />
         <span className="rounded-full bg-white" />
@@ -43,7 +44,7 @@ function Header({ onSearch, onAdd }: { onSearch: () => void; onAdd: () => void }
   const sitesActive = pathname.startsWith("/sites") || (detail && platform === "web");
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur">
+    <header className="glass-bar sticky top-0 z-30 h-16">
       <div className="mx-auto flex h-full max-w-[1680px] items-center gap-3 px-4 sm:gap-6 sm:px-8">
         <Logo />
         <nav className="flex items-center gap-5">
@@ -57,13 +58,20 @@ function Header({ onSearch, onAdd }: { onSearch: () => void; onAdd: () => void }
         <button
           onClick={onSearch}
           aria-label="Search"
-          className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center gap-2.5 rounded-full bg-surface text-left text-[14px] text-faint transition-colors hover:bg-surface-2 sm:mx-auto sm:w-full sm:max-w-[520px] sm:shrink sm:justify-start sm:px-4"
+          className="glass-well ml-auto flex h-10 w-10 shrink-0 items-center justify-center gap-2.5 rounded-full text-left text-[14px] text-muted transition-colors hover:bg-black/[0.07] sm:mx-auto sm:w-full sm:max-w-[520px] sm:shrink sm:justify-start sm:px-4"
         >
           <SearchIcon size={18} className="shrink-0 text-muted" />
           <span className="hidden flex-1 truncate sm:block">Search on {PLATFORM_LABEL[platform]}…</span>
-          <kbd className="hidden rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium text-muted sm:block">⌘K</kbd>
+          <kbd className="glass-thumb hidden rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted sm:block">⌘K</kbd>
         </button>
         <div className="flex items-center gap-1">
+          <NavLink to="/projects">
+            {({ isActive }) => (
+              <IconButton label="Projects" active={isActive}>
+                <FolderIcon />
+              </IconButton>
+            )}
+          </NavLink>
           <NavLink to="/collections">
             {({ isActive }) => (
               <IconButton label="Collections" active={isActive}>
@@ -172,7 +180,7 @@ function TokenDialog({ open, onDone }: { open: boolean; onDone: () => void }) {
           type="password"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="h-11 w-full rounded-xl bg-surface px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
+          className="glass-well h-11 w-full rounded-xl px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
         />
         <Button variant="primary" size="lg" className="w-full">
           Continue
@@ -195,6 +203,9 @@ const router = createBrowserRouter([
       { path: "/app/:id", element: <AppPage /> },
       { path: "/app/:id/:tab", element: <AppPage /> },
       { path: "/flow/:id", element: <FlowPage /> },
+      { path: "/projects", element: <ProjectsPage /> },
+      { path: "/projects/:ref", element: <ProjectPage /> },
+      { path: "/projects/:ref/:tab", element: <ProjectPage /> },
       { path: "/collections", element: <CollectionsPage /> },
       { path: "/collections/:id", element: <CollectionPage /> },
       { path: "/activity", element: <ActivityPage /> },

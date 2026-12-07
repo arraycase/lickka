@@ -10,22 +10,24 @@ import { AppIcon, Button, Dialog, Empty, IconButton, Menu, MenuItem, Segmented, 
 import { useApi, useInView, usePaged } from "../hooks";
 import { PLATFORM_LABEL, label, useTaxonomy } from "../taxonomy";
 
-type AppTab = "screens" | "ui-elements" | "flows" | "tokens";
+type AppTab = "screens" | "sections" | "ui-elements" | "flows" | "tokens";
 
 export default function AppPage() {
   const { id, tab: tabParam } = useParams();
   const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
   const { data, refresh } = useApi<AppDetail>(`/api/apps/${id}`);
-  const { data: facets } = useApi<Facets>(`/api/facets${qs({ source: id })}`);
+  const tax = useTaxonomy();
+  const sectionSlugs = new Set(tax?.uiElements.find((g) => g.group === "Page Sections")?.items.map((i) => i.slug) ?? []);
   useViewingPlatform(data?.app.platform);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const tab: AppTab = (["screens", "ui-elements", "flows", "tokens"] as AppTab[]).includes(tabParam as AppTab) ? (tabParam as AppTab) : "screens";
+  const tab: AppTab = (["screens", "sections", "ui-elements", "flows", "tokens"] as AppTab[]).includes(tabParam as AppTab) ? (tabParam as AppTab) : "screens";
   const version = sp.get("version") ?? "";
   const devices = data?.devices ?? [];
   const device = sp.get("device") ?? (devices.length > 1 ? devices[0].device : "");
   const uiType = sp.get("type") ?? "";
+  const { data: facets } = useApi<Facets>(`/api/facets${qs({ source: id, tag: device || undefined, version: version || undefined })}`);
 
   const setParam = (patch: Record<string, string | null>) =>
     setSp((p) => {
@@ -54,7 +56,11 @@ export default function AppPage() {
   const { app } = data;
   const isWeb = app.platform === "web";
   const sectionBase = isWeb ? "/sites" : `/apps/${app.platform === "android" ? "android" : app.platform === "unknown" ? "other" : "ios"}`;
-  const uiTypes = Object.entries(facets?.ui ?? {}).sort((a, b) => b[1] - a[1]);
+  const uiTypes = Object.entries(facets?.ui ?? {})
+    .filter(([t]) => !isWeb || !sectionSlugs.has(t))
+    .sort((a, b) => b[1] - a[1]);
+  const sectionCount = Object.entries(facets?.ui ?? {}).reduce((n, [t, c]) => n + (sectionSlugs.has(t) ? c : 0), 0);
+  const componentCount = Object.entries(facets?.ui ?? {}).reduce((n, [t, c]) => n + (isWeb && sectionSlugs.has(t) ? 0 : c), 0);
 
   return (
     <div className="pb-24">
@@ -99,7 +105,7 @@ export default function AppPage() {
             <Menu
               width={220}
               trigger={() => (
-                <IconButton label="More" className="bg-surface">
+                <IconButton label="More" className="glass">
                   <MoreIcon size={18} />
                 </IconButton>
               )}
@@ -130,14 +136,15 @@ export default function AppPage() {
       </div>
 
       {/* ------------------------------------------------------ tabs */}
-      <div className="sticky top-16 z-20 -mx-4 mt-10 bg-white/95 px-4 backdrop-blur sm:-mx-8 sm:px-8">
-        <div className="flex h-14 items-center gap-4 border-b border-line">
+      <div className="glass-bar sticky top-16 z-20 -mx-4 mt-8 px-4 sm:-mx-8 sm:px-8">
+        <div className="no-scrollbar flex h-16 items-center gap-3 overflow-x-auto [&>*]:shrink-0">
           <Tabs
             value={tab}
             onChange={(t) => navigate(`/app/${app.id}${t === "screens" ? "" : "/" + t}${version ? `?version=${version}` : ""}`)}
             options={[
               { value: "screens", label: "Screens", count: app.screens },
-              { value: "ui-elements", label: "UI Elements", count: app.elements },
+              ...(isWeb ? [{ value: "sections" as AppTab, label: "Sections", count: sectionCount }] : []),
+              { value: "ui-elements", label: "UI Elements", count: facets ? componentCount : app.elements },
               { value: "flows", label: "Flows", count: app.flowCount },
               ...(data.tokens ? [{ value: "tokens" as AppTab, label: "Design tokens" }] : []),
             ]}
@@ -145,7 +152,6 @@ export default function AppPage() {
           <div className="ml-auto flex items-center gap-2">
             {devices.length > 1 && tab !== "flows" && tab !== "tokens" && (
               <Segmented
-                size="sm"
                 value={device}
                 onChange={(v) => setParam({ device: v })}
                 options={devices.map((d) => ({
@@ -184,9 +190,10 @@ export default function AppPage() {
                 ))}
               </div>
             )}
-            <AppElements appId={app.id} version={version} device={device} type={uiType} />
+            <AppElements appId={app.id} version={version} device={device} type={uiType} kind={isWeb ? "component" : "section,component"} />
           </>
         )}
+        {tab === "sections" && <AppSections appId={app.id} version={version} device={device} />}
         {tab === "flows" && <AppFlows appId={app.id} />}
         {tab === "tokens" && data.tokens && (
           <div className="max-w-xl">
@@ -272,7 +279,7 @@ function AppScreens({ appId, version, device, onFlowCreated }: { appId: string; 
       </div>
 
       {selecting && (
-        <div className="anim-pop fixed bottom-6 left-1/2 z-40 flex w-[min(720px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-full bg-ink p-2 pl-5 text-white shadow-2xl">
+        <div className="glass-dark anim-pop fixed bottom-6 left-1/2 z-40 flex w-[min(720px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-full p-2 pl-5">
           <span className="whitespace-nowrap text-[13px] font-medium">{selected.length} selected</span>
           <input
             value={flowName}
@@ -309,9 +316,42 @@ function AppScreens({ appId, version, device, onFlowCreated }: { appId: string; 
   );
 }
 
-function AppElements({ appId, version, device, type }: { appId: string; version: string; device: string; type: string }) {
+/**
+ * The site's section library: every navigation, hero, pricing, footer… grouped by type,
+ * each once (repeats on other pages are folded into the first copy).
+ */
+function AppSections({ appId, version, device }: { appId: string; version: string; device: string }) {
+  const { data } = useApi<{ items: Item[] }>(`/api/items${qs({ kind: "section", source: appId, version, tag: device, sort: "position", limit: 200 })}`);
+  if (!data) return <GridSkeleton kind="card" n={6} />;
+  if (!data.items.length) return <Empty title="No sections">Capture a page of this site to split it into sections.</Empty>;
+  const order = ["navigation", "hero", "logo-cloud", "features", "feature-detail", "how-it-works", "stats", "testimonials", "social-proof", "pricing", "comparison", "faq", "cta", "newsletter", "integrations", "team", "blog-list", "contact", "content", "footer"];
+  const groups = new Map<string, Item[]>();
+  for (const it of data.items) groups.set(it.type ?? "other", [...(groups.get(it.type ?? "other") ?? []), it]);
+  const types = [...groups.keys()].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  return (
+    <div className="space-y-12">
+      <div className="no-scrollbar -mt-1 flex gap-1.5 overflow-x-auto">
+        {types.map((t) => (
+          <a key={t} href={`#sec-${t}`} className="glass inline-flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium">
+            {label(t)} <span className="ml-1.5 opacity-45">{groups.get(t)!.length}</span>
+          </a>
+        ))}
+      </div>
+      {types.map((t) => (
+        <section key={t} id={`sec-${t}`} className="scroll-mt-40">
+          <h2 className="mb-4 text-[20px] font-semibold tracking-[-0.02em]">
+            {label(t)} <span className="font-normal text-faint">{groups.get(t)!.length}</span>
+          </h2>
+          <ElementGrid items={groups.get(t)!} showApp={false} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function AppElements({ appId, version, device, type, kind }: { appId: string; version: string; device: string; type: string; kind: string }) {
   const paged = usePaged<{ items: Item[]; total: number }, Item>(
-    `/api/items${qs({ kind: "section,component", source: appId, version, tag: device, type, sort: "position" })}`,
+    `/api/items${qs({ kind, source: appId, version, tag: device, type, sort: "position" })}`,
     (p) => ({ rows: p.items, total: p.total }),
   );
   const sentinel = useInView(paged.more);

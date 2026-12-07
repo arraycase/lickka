@@ -14,6 +14,10 @@ const SECTIONS: Record<string, Array<{ key: FilterKey; title: string }>> = {
     { key: "element", title: "UI Elements" },
     { key: "category", title: "Categories" },
   ],
+  sections: [
+    { key: "type", title: "Sections" },
+    { key: "category", title: "Categories" },
+  ],
   "ui-elements": [
     { key: "type", title: "UI Elements" },
     { key: "category", title: "Categories" },
@@ -59,8 +63,11 @@ export function FilterDialog({
     if (active === "category") return [{ group: "Categories", items: tax.categories.map((c) => ({ slug: c, label: c })) }];
     if (active === "pattern") return tax.screenPatterns;
     if (active === "flow") return tax.flowTypes;
-    return tax.uiElements;
-  }, [tax, active]);
+    // Page sections have their own tab; UI Elements lists components only.
+    return tab === "sections"
+      ? tax.uiElements.filter((g) => g.group === "Page Sections")
+      : tax.uiElements.filter((g) => g.group !== "Page Sections");
+  }, [tax, active, tab]);
 
   const counts: Record<string, number> =
     (facets &&
@@ -102,7 +109,7 @@ export function FilterDialog({
               onClick={() => (setActive(s.key), setQ(""))}
               className={cx(
                 "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[14px] font-medium",
-                active === s.key ? "bg-surface text-ink" : "text-muted hover:text-ink",
+                active === s.key ? "glass-thumb text-ink" : "text-muted hover:text-ink",
               )}
             >
               {s.title}
@@ -142,7 +149,7 @@ export function FilterDialog({
                       <button
                         key={i.slug}
                         onClick={() => toggle(i.slug)}
-                        className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13.5px] hover:bg-surface"
+                        className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13.5px] hover:bg-black/[0.04]"
                       >
                         <span
                           className={cx(

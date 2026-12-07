@@ -80,16 +80,16 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
           placeholder={`Search ${PLATFORM_LABEL[platform]} apps, screens, UI elements, flows…`}
           className="h-16 flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint"
         />
-        <kbd className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted">esc</kbd>
+        <kbd className="glass-thumb rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted">esc</kbd>
       </form>
 
       <div className="max-h-[60vh] overflow-y-auto p-3">
         {q.trim() && (
           <button
             onClick={() => go(`${base}/screens${qs({ q: q.trim() })}`)}
-            className="mb-2 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-surface"
+            className="mb-2 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-black/[0.04]"
           >
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-surface">
+            <span className="glass-well grid h-8 w-8 place-items-center rounded-lg">
               <SearchIcon size={16} />
             </span>
             <span className="text-[14px]">
@@ -170,7 +170,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 
 function Row({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={cx("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] hover:bg-surface")}>
+    <button onClick={onClick} className={cx("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] hover:bg-black/[0.04]")}>
       {children}
     </button>
   );

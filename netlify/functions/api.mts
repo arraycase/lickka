@@ -9,5 +9,5 @@ const app = createApp();
 export default (req: Request) => app.fetch(req);
 
 export const config = {
-  path: ["/api/*", "/mcp", "/files/*"],
+  path: ["/api/*", "/mcp", "/mcp/*", "/files/*"],
 };

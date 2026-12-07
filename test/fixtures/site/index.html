@@ -34,6 +34,10 @@
   .featured p { color: #cbd5e1; }
   details { border-bottom: 1px solid #e2e8f0; padding: 18px 0; font-size: 17px; }
   footer { background: var(--ink); color: #94a3b8; padding: 48px 0; font-size: 14px; }
+  .fcols { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 24px; } .fcols h4 { color: #fff; margin: 0 0 10px; } .fcols a { display: block; color: #94a3b8; text-decoration: none; margin: 6px 0; } .legal { margin-top: 32px; border-top: 1px solid #1e293b; padding-top: 16px; }
+  .stats .num { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; } .steps .n { font-weight: 700; color: var(--brand); }
+  blockquote { margin: 0 0 12px; font-size: 16px; line-height: 1.5; } .who { display: flex; gap: 10px; align-items: center; font-size: 14px; } .who img { width: 36px; height: 36px; border-radius: 50%; }
+  .final { background: var(--brand); color: #fff; text-align: center; } .final .btn { background: #fff; color: var(--brand); }
   input[type=email] { padding: 12px 14px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 15px; width: 280px; }
   #cookie-banner { position: fixed; bottom: 16px; left: 16px; right: 16px; background: #111; color: #fff; padding: 16px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
   @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .hero h1 { font-size: 38px; } nav .links { display: none; } }
@@ -50,6 +54,13 @@
       <div class="card"><h3>Retention</h3><p>Cohort curves that update in real time as events arrive.</p></div>
       <div class="card"><h3>Session replay</h3><p>Watch the exact journey behind every metric.</p></div>
     </div></div></section>
+    <section class="stats"><div class="wrap"><div class="grid"><div><div class="num">12k+</div><p>teams</p></div><div><div class="num">99.9%</div><p>uptime</p></div><div><div class="num">4.8B</div><p>events a day</p></div></div></div></section>
+    <section class="steps"><div class="wrap"><h2>How it works</h2><div class="grid"><div class="card"><span class="n">1</span><h3>Install the snippet</h3><p>One line of JavaScript.</p></div><div class="card"><span class="n">2</span><h3>Define events</h3><p>Name what matters.</p></div><div class="card"><span class="n">3</span><h3>Get answers</h3><p>Funnels and cohorts appear.</p></div></div></div></section>
+    <section class="testimonials"><div class="wrap"><h2>What our customers say</h2><div class="grid">
+      <div class="card"><blockquote>“We found our biggest drop-off in a day.”</blockquote><div class="who"><img src="icon.svg" alt="" />Ada, PM at Globex</div></div>
+      <div class="card"><blockquote>“Replay plus funnels is the combo we needed.”</blockquote><div class="who"><img src="icon.svg" alt="" />Lin, Design at Hooli</div></div>
+      <div class="card"><blockquote>“Our team checks Orbit every morning.”</blockquote><div class="who"><img src="icon.svg" alt="" />Sam, CEO at Initech</div></div>
+    </div></div></section>
     <section class="pricing"><div class="wrap"><h2>Simple pricing</h2><div class="grid">
       <div class="card"><h3>Starter</h3><div class="price">$0</div><p>Up to 10k events per month</p><br /><a class="btn secondary" href="#">Choose</a></div>
       <div class="card featured"><h3>Growth</h3><div class="price">$49</div><p>Per month, billed annually</p><br /><a class="btn" href="#">Choose</a></div>
@@ -61,8 +72,9 @@
       <details><summary>Is there a free trial?</summary>The Starter plan is free forever.</details>
     </div></section>
     <section class="cta"><div class="wrap" style="text-align:center"><h2>Get the newsletter</h2><form><input type="email" placeholder="you@company.com" /> <button class="btn" type="submit">Subscribe</button></form></div></section>
+    <section class="final"><div class="wrap"><h2>Start understanding your users today</h2><p>Free for up to 10k events.</p><a class="btn" href="#">Start free</a></div></section>
   </main>
-  <footer><div class="wrap">© 2026 Orbit Inc · Privacy · Terms</div></footer>
+  <footer><div class="wrap"><div class="fcols"><div><strong style="color:#fff">◎ Orbit</strong><p>Product analytics for modern teams.</p></div><div><h4>Product</h4><a href="#">Funnels</a><a href="#">Retention</a><a href="#">Replay</a><a href="#">Pricing</a></div><div><h4>Company</h4><a href="#">About</a><a href="#">Blog</a><a href="#">Careers</a><a href="#">Contact</a></div><div><h4>Resources</h4><a href="#">Docs</a><a href="#">API</a><a href="#">Status</a><a href="#">Changelog</a></div></div><div class="legal">© 2026 Orbit Inc · Privacy · Terms</div></div></footer>
   <div id="cookie-banner" role="dialog"><span>We use cookies to improve your experience.</span><button class="btn">Accept all</button></div>
   <script>document.querySelector('#cookie-banner button').onclick = () => document.querySelector('#cookie-banner').remove();</script>
 </body>

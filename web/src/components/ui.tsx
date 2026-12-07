@@ -9,7 +9,7 @@ export function cx(...c: Array<string | false | null | undefined>) {
 
 /* ------------------------------------------------------------ buttons */
 
-type BtnVariant = "primary" | "secondary" | "ghost" | "danger" | "outline";
+type BtnVariant = "primary" | "secondary" | "ghost" | "danger" | "outline" | "glass";
 export function Button({
   children,
   variant = "secondary",
@@ -25,8 +25,9 @@ export function Button({
         size === "sm" && "h-8 px-3 text-[13px]",
         size === "md" && "h-9 px-4 text-sm",
         size === "lg" && "h-11 px-5 text-[15px]",
-        variant === "primary" && "bg-ink text-white hover:bg-ink-2",
+        variant === "primary" && "btn-ink text-white",
         variant === "secondary" && "bg-surface text-ink hover:bg-surface-2",
+        variant === "glass" && "glass text-ink hover:brightness-[1.02]",
         variant === "outline" && "border border-line-2 bg-white text-ink hover:bg-hover",
         variant === "ghost" && "text-ink-2 hover:bg-surface",
         variant === "danger" && "bg-red-50 text-red-600 hover:bg-red-100",
@@ -51,8 +52,8 @@ export function IconButton({
       title={label}
       aria-label={label}
       className={cx(
-        "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface hover:text-ink",
-        active && "bg-surface text-ink",
+        "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-black/[0.05] hover:text-ink",
+        active && "glass text-ink",
         className,
       )}
     >
@@ -108,8 +109,8 @@ export function Chip({
       className={cx(
         "inline-flex h-8 items-center gap-1 rounded-full pl-3 text-[13px] font-medium",
         onRemove ? "pr-1.5" : "pr-3",
-        active ? "bg-ink text-white" : "bg-surface text-ink",
-        onClick && "cursor-pointer hover:bg-surface-2",
+        active ? "btn-ink text-white" : "glass text-ink",
+        onClick && "cursor-pointer",
       )}
     >
       {children}
@@ -126,38 +127,32 @@ export const fidelityLabel = (f: string) => (f === "real-device" ? "Real device"
 
 /* ------------------------------------------------------------ segmented / tabs */
 
-/** iOS | Android style pill toggle. */
+/** iOS-style segmented control: recessed track with a sliding raised thumb. */
 export function Segmented<T extends string>({
   value,
   options,
   onChange,
   size = "md",
+  className,
 }: {
   value: T;
   options: Array<{ value: T; label: ReactNode }>;
   onChange: (v: T) => void;
   size?: "sm" | "md";
+  className?: string;
 }) {
   return (
-    <div className={cx("inline-flex shrink-0 rounded-full bg-surface p-[3px]", size === "sm" ? "h-8" : "h-9")}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          onClick={() => onChange(o.value)}
-          className={cx(
-            "rounded-full px-3 font-medium transition-all",
-            size === "sm" ? "text-xs" : "text-[13px]",
-            value === o.value ? "bg-white text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12)]" : "text-muted hover:text-ink",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <PillGroup
+      value={value}
+      options={options}
+      onChange={onChange}
+      className={cx("glass-well", size === "sm" ? "h-8" : "h-9", className)}
+      itemClass={size === "sm" ? "px-3 text-xs" : "px-3.5 text-[13px]"}
+    />
   );
 }
 
-/** Text tabs with an underline on the active one. */
+/** Pill tabs in a floating glass capsule (Mobbin's Apps / Screens / UI Elements / Flows). */
 export function Tabs<T extends string>({
   value,
   options,
@@ -170,19 +165,72 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cx("no-scrollbar flex items-center gap-5 overflow-x-auto", className)}>
+    <PillGroup
+      value={value}
+      onChange={onChange}
+      options={options.map((o) => ({
+        value: o.value,
+        label: (
+          <>
+            {o.label}
+            {o.count !== undefined && <span className="ml-1.5 tabular-nums opacity-45">{o.count}</span>}
+          </>
+        ),
+      }))}
+      className={cx("glass h-10", className)}
+      itemClass="px-4 text-[14px]"
+    />
+  );
+}
+
+/** Shared engine: buttons in a rounded track, with a thumb that slides to the active one. */
+function PillGroup<T extends string>({
+  value,
+  options,
+  onChange,
+  className,
+  itemClass,
+}: {
+  value: T;
+  options: Array<{ value: T; label: ReactNode }>;
+  onChange: (v: T) => void;
+  className?: string;
+  itemClass?: string;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+  useEffect(() => {
+    const el = track.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(value)}"]`);
+    if (!el) return setThumb(null);
+    const place = () => setThumb({ left: el.offsetLeft, width: el.offsetWidth });
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options.length]);
+  return (
+    <div ref={track} role="tablist" className={cx("no-scrollbar relative inline-flex shrink-0 items-stretch overflow-x-auto rounded-full p-[3px]", className)}>
+      {thumb && (
+        <span
+          aria-hidden
+          className="glass-thumb absolute bottom-[3px] top-[3px] rounded-full transition-[left,width] duration-300 ease-[cubic-bezier(.3,1.3,.5,1)]"
+          style={{ left: thumb.left, width: thumb.width }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
+          data-value={o.value}
+          role="tab"
+          aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "relative h-9 whitespace-nowrap text-[14px] font-medium transition-colors",
-            value === o.value ? "text-ink" : "text-faint hover:text-ink-2",
+            "relative z-[1] whitespace-nowrap rounded-full font-medium transition-colors",
+            itemClass,
+            value === o.value ? "text-ink" : "text-muted hover:text-ink",
           )}
         >
           {o.label}
-          {o.count !== undefined && <span className="ml-1.5 text-faint">{o.count}</span>}
-          {value === o.value && <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-ink" />}
         </button>
       ))}
     </div>
@@ -218,7 +266,7 @@ export function Menu({
         <div
           style={{ width }}
           className={cx(
-            "anim-pop absolute top-full z-50 mt-2 max-h-[60vh] overflow-y-auto rounded-2xl border border-line bg-white p-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.12)]",
+            "glass-thick anim-pop absolute top-full z-50 mt-2 max-h-[60vh] overflow-y-auto rounded-[20px] p-1.5",
             align === "right" ? "right-0" : "left-0",
           )}
         >
@@ -246,7 +294,7 @@ export function MenuItem({
     <button
       onClick={onClick}
       className={cx(
-        "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-surface",
+        "flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-black/[0.05]",
         danger ? "text-red-600" : "text-ink",
       )}
     >
@@ -276,7 +324,7 @@ export function SelectMenu<T extends string>({
       width={220}
       align={align}
       trigger={() => (
-        <button className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:bg-surface">
+        <button className="glass inline-flex h-10 items-center gap-1 rounded-full pl-4 pr-3 text-[13px] font-medium text-ink-2 hover:text-ink">
           {prefix && <span className="text-muted">{prefix}</span>}
           {current?.label}
           <ChevronDown size={16} />
@@ -321,13 +369,13 @@ export function Dialog({
   if (!open) return null;
   return (
     <div
-      className="anim-fade fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[8vh]"
+      className="backdrop-glass anim-fade fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 pt-[8vh]"
       onMouseDown={onClose}
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
         style={{ maxWidth: width }}
-        className={cx("anim-pop w-full rounded-3xl bg-white shadow-[0_24px_80px_rgba(0,0,0,0.25)]", className)}
+        className={cx("glass-thick anim-pop w-full rounded-[28px]", className)}
       >
         {children}
       </div>
@@ -416,7 +464,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-3xl bg-surface px-6 py-24 text-center">
+    <div className="tile flex flex-col items-center justify-center rounded-[28px] px-6 py-24 text-center">
       <div className="text-lg font-semibold tracking-tight">{title}</div>
       {children && <div className="mt-1.5 max-w-md text-[14px] leading-relaxed text-muted">{children}</div>}
       {action && <div className="mt-6">{action}</div>}
@@ -441,7 +489,7 @@ export function ToastHost() {
   }, []);
   if (!msg) return null;
   return (
-    <div className="anim-pop fixed bottom-6 left-1/2 z-[90] -translate-x-1/2 rounded-full bg-ink px-4 py-2.5 text-[13px] font-medium text-white shadow-lg">
+    <div className="glass-dark anim-pop fixed bottom-6 left-1/2 z-[90] -translate-x-1/2 rounded-full px-5 py-3 text-[13px] font-medium">
       {msg}
     </div>
   );

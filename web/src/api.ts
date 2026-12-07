@@ -33,6 +33,7 @@ export interface Item {
   status: string;
   error: string | null;
   pageUrl: string | null;
+  duplicateOf?: string | null;
   position: number;
   createdAt: string;
   imageUrl: string | null;
@@ -108,6 +109,9 @@ export interface ItemDetail {
   components: Item[];
   collections: Array<{ id: string; name: string }>;
   flows: Array<{ id: string; name: string; type: string | null; position: number }>;
+  /** Pages of the same site where this section/component also appears (it and its repeats). */
+  appearsOn: Array<{ itemId: string; screenId: string; pageUrl: string | null; title: string | null }>;
+  canonicalId: string;
 }
 
 export interface FlowSummary {
@@ -138,6 +142,40 @@ export interface Collection {
   coverUrl: string | null;
   coverUrls: string[];
   createdAt: string;
+  projects?: Array<{ id: string; name: string; slug: string }>;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  brief: string | null;
+  createdAt: string;
+  updatedAt: string;
+  collections: Array<{ id: string; name: string; count: number }>;
+  apps: Array<{ id: string; name: string; platform: string; iconUrl: string | null }>;
+  screens: number;
+  elements: number;
+  coverUrls: string[];
+}
+
+/** Measured facts about a web page section (items.tokens.section). */
+export interface SectionInfo {
+  layout: "grid" | "split" | "centered" | "two-column" | "stack";
+  columns: number;
+  repeats: number;
+  align: "center" | "left";
+  background: string | null;
+  theme: "dark" | "light";
+  gradient: boolean;
+  backgroundImage: boolean;
+  heading: string | null;
+  headingSize: number | null;
+  headingFont: string | null;
+  subheading: string | null;
+  counts: Record<string, number>;
+  height: number;
 }
 
 export interface Job {

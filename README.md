@@ -7,7 +7,9 @@ The web app follows Mobbin's structure:
 - **Apps** (iOS / Android) and **Sites** (web). Each one has an icon, a category and a tagline.
 - **Versions**: every capture or upload date is a version of the app.
 - **Screens**, tagged with **screen patterns** (Login, Onboarding, Checkout, Pricing…) and the **UI elements** they contain.
-- **UI Elements**: the sections and components cut out of each screen.
+- **Sections** (sites only): every page is cut into navigation, hero, logo cloud, features, stats, testimonials, pricing, FAQ, CTA, newsletter, footer and more. Each section is stored on its own with its layout (grid, split, centred…), column count, background colour, heading and what it contains. A nav or footer repeated on every page is stored once; the other pages link to it ("same section on N pages").
+- **UI Elements**: the components cut out of each screen (buttons, cards, inputs…).
+- **Projects**: a named group of collections and whole apps for one product, with a brief for agents. Each project has its own MCP endpoint, so an agent can be pointed at just that project.
 - **Flows**: ordered screen sequences such as "Creating an account", with a note on each step.
 
 Browsing works the same way as on Mobbin:
@@ -16,11 +18,13 @@ Browsing works the same way as on Mobbin:
 - The Filter dialog has grouped checkboxes with counts.
 - Search with ⌘K (or Ctrl+K or `/`).
 - Clicking a screen opens it in a modal: arrow keys step through screens, and boxes are drawn over its sections and components. The modal also shows its CSS, design tokens and similar screens.
-- Collections hold the screens and elements you save.
+- Collections hold the screens and elements you save. Projects group collections.
+- Sites get a **Sections** tab: one card per section type, and on each site page the sections grouped by type.
 
 - **Capture websites** with Playwright at desktop, iPad and iPhone sizes, in light and dark mode. Each capture is a full-page screenshot that is split into **sections** (hero, pricing, FAQ…) and **components** (buttons, cards, inputs…), with their real CSS, sizes, colours and the page's design tokens (CSS variables, type scale, radii, shadows).
 - **Import images** from URLs you choose (Pinterest pins, Dribbble shots, Behance projects, direct image links). The importer finds the largest original. You can also upload your own designs or real device screenshots.
-- **Tag and describe** every screen with Claude (optional). It names the screen type, patterns, style and quality. For uploaded screenshots it also finds component boxes.
+- **Classify automatically.** Without any API key, websites get a category guessed from their words (Finance, Developer Tools, Business…), screen patterns from their headings and forms, section types from the page structure, and style tags (light/dark, gradient, colourful, minimal) from measured colours.
+- **Tag and describe** every screen with Claude (optional, needs `ANTHROPIC_API_KEY`). It names the screen type, patterns, style and quality, and overrides the rule-based category. For uploaded screenshots it also finds component boxes.
 - **Search** by words and by look: local CLIP embeddings make "dark onboarding with illustration" work even on untagged images. Each item also lists visually similar items.
 - **MCP server** at `/mcp` lets Claude Code, Claude Desktop or any MCP client search the library, view references as images, read component CSS and tokens, queue new captures and save items to collections.
 
@@ -124,16 +128,27 @@ claude mcp add --transport http design-library http://localhost:8787/mcp --heade
 
 The **Connect** page in the web app shows the exact URL and a JSON config for other clients.
 
+### One project per agent
+
+Create a project on the **Projects** page (a name, a brief such as "calm, light fintech UI, prefer split heroes", and the collections and apps it uses). It gets its own endpoint:
+
+```bash
+claude mcp add --transport http fintech-app http://localhost:8787/mcp/fintech-app
+```
+
+An agent connected there only sees that project's references, and the brief is sent as the server's instructions. On the main `/mcp` endpoint, agents can call `list_projects` and pass `project` to any search or list tool instead.
+
 | tool | what it does |
 |---|---|
 | `search_designs` | text and visual search with filters (kind, platform, screen pattern, UI element, app category, fidelity, style) |
 | `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections, components, its app and the flows it is in |
 | `find_similar` | visually similar items |
-| `list_apps` / `get_app` | apps and sites with category, versions, screens, flows and design tokens / CSS variables |
+| `list_apps` / `get_app` | apps and sites with category, versions, screens, flows, design tokens / CSS variables and, for sites, the section library grouped by type |
 | `list_flows` / `get_flow` | flows (onboarding, checkout…) and their ordered steps, with step images |
 | `capture` | queue a website capture (optionally as a named flow) or image import |
 | `job_status` | progress of queued captures |
 | `list_collections` / `save_to_collection` | organise references (a collection is created on first use) |
+| `list_projects` / `get_project` | projects, their brief, collections and apps |
 | `library_overview` | counts and facets, so an agent knows what is there |
 
 Example prompts: *"Find three pricing sections with a highlighted middle plan and build ours in the same spirit"*, *"Get the button specs from the Orbit capture and turn them into Tailwind classes"*.

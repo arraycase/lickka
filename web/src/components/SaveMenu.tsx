@@ -37,7 +37,7 @@ export function SaveMenu({
             onClick={(e) => e.stopPropagation()}
             title="Save"
             className={cx(
-              "grid h-8 w-8 place-items-center rounded-full bg-white/95 text-ink shadow-[0_1px_4px_rgba(0,0,0,0.18)] hover:bg-white",
+              "glass-chip grid h-8 w-8 place-items-center rounded-full text-ink",
               open && "bg-white",
             )}
           >
@@ -47,7 +47,7 @@ export function SaveMenu({
           <button
             className={cx(
               "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors",
-              saved.length ? "bg-ink text-white" : "bg-surface text-ink hover:bg-surface-2",
+              saved.length ? "btn-ink text-white" : "glass text-ink",
             )}
           >
             <BookmarkIcon size={16} />
@@ -72,7 +72,7 @@ export function SaveMenu({
             </MenuItem>
           ))}
           <form
-            className="mt-1 flex items-center gap-1.5 border-t border-line p-1.5 pt-2"
+            className="mt-1 flex items-center gap-1.5 border-t border-black/[0.06] p-1.5 pt-2"
             onSubmit={async (e) => {
               e.preventDefault();
               if (!name.trim()) return;
@@ -90,7 +90,7 @@ export function SaveMenu({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="New collection"
-              className="h-8 min-w-0 flex-1 rounded-lg bg-surface px-2.5 text-[13px] outline-none placeholder:text-faint"
+              className="glass-well h-8 min-w-0 flex-1 rounded-lg px-2.5 text-[13px] outline-none placeholder:text-faint"
             />
             <button className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white disabled:opacity-40" disabled={!name.trim()}>
               <PlusIcon size={16} />

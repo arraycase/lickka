@@ -27,6 +27,17 @@ import { items, sources } from "../db/schema.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createMcpServer, type McpDeps } from "./mcp.js";
 import {
+  addCollectionToProject,
+  createProject,
+  deleteProject,
+  getProject,
+  listProjects,
+  projectsByCollection,
+  removeCollectionFromProject,
+  resolveProject,
+  updateProject,
+} from "../projects.js";
+import {
   createFlow,
   deleteFlow,
   facets,
@@ -66,6 +77,10 @@ export function createApp(deps: AppDeps = {}) {
   };
   app.use("/api/*", guarded);
   app.use("/mcp", guarded);
+  app.use("/mcp/*", guarded);
+
+  /** Project filter param (id, slug or name); an unknown project matches nothing. */
+  const projectIdOf = async (ref?: string) => (ref ? ((await resolveProject(ref))?.id ?? "prj_none") : undefined);
 
   /* ------------------------------------------------------------ meta */
   app.get("/api/health", (c) => c.json({ ok: true, auth: Boolean(config.server.apiToken) }));
@@ -107,6 +122,8 @@ export function createApp(deps: AppDeps = {}) {
         category: q.category,
         captureId: q.capture,
         version: q.version,
+        projectId: await projectIdOf(q.project),
+        includeDuplicates: q.includeDuplicates ? q.includeDuplicates === "1" || q.includeDuplicates === "true" : undefined,
         sort: q.sort as "latest" | "oldest" | "quality" | "position" | undefined,
         embedding,
         limit: q.limit ? Number(q.limit) : undefined,
@@ -169,6 +186,7 @@ export function createApp(deps: AppDeps = {}) {
         category: q.category,
         q: q.q,
         sort: q.sort as "latest" | "name" | "screens" | undefined,
+        projectId: await projectIdOf(q.project),
         limit: q.limit ? Number(q.limit) : undefined,
         offset: q.offset ? Number(q.offset) : undefined,
       }),
@@ -214,6 +232,7 @@ export function createApp(deps: AppDeps = {}) {
         q: q.q,
         tag: q.tag,
         itemId: q.item,
+        projectId: await projectIdOf(q.project),
         limit: q.limit ? Number(q.limit) : undefined,
         offset: q.offset ? Number(q.offset) : undefined,
       }),
@@ -242,7 +261,16 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   /* ------------------------------------------------- facets & search */
-  app.get("/api/facets", async (c) => c.json(await facets({ platform: c.req.query("platform"), sourceId: c.req.query("source") })));
+  app.get("/api/facets", async (c) =>
+    c.json(
+      await facets({
+        platform: c.req.query("platform"),
+        sourceId: c.req.query("source"),
+        projectId: await projectIdOf(c.req.query("project")),
+        tag: c.req.query("tag"),
+      }),
+    ),
+  );
   app.get("/api/suggest", async (c) => c.json(await suggest(c.req.query("q") ?? "", c.req.query("platform"))));
 
   /* -------------------------------------------------------- captures */
@@ -310,11 +338,45 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   /* ----------------------------------------------------- collections */
-  app.get("/api/collections", async (c) => c.json(await listCollections()));
+  app.get("/api/collections", async (c) => {
+    const [cols, byCol] = await Promise.all([listCollections(), projectsByCollection()]);
+    return c.json(cols.map((col) => ({ ...col, projects: byCol[col.id] ?? [] })));
+  });
   app.post("/api/collections", async (c) => {
-    const { name, description } = await c.req.json();
+    const { name, description, projectId } = await c.req.json();
     if (!name) return c.json({ error: "name required" }, 400);
-    return c.json(await createCollection(name, description));
+    const col = await createCollection(name, description);
+    if (projectId) await addCollectionToProject(projectId, col.id);
+    return c.json(col);
+  });
+
+  /* -------------------------------------------------------- projects */
+  app.get("/api/projects", async (c) => c.json(await listProjects()));
+  app.get("/api/projects/:ref", async (c) => {
+    const p = await getProject(c.req.param("ref"));
+    return p ? c.json(p) : c.json({ error: "not found" }, 404);
+  });
+  app.post("/api/projects", async (c) => {
+    const body = await c.req.json();
+    if (!body.name?.trim()) return c.json({ error: "name required" }, 400);
+    return c.json(await createProject(body));
+  });
+  app.patch("/api/projects/:id", async (c) => {
+    await updateProject(c.req.param("id"), await c.req.json());
+    return c.json(await getProject(c.req.param("id")));
+  });
+  app.delete("/api/projects/:id", async (c) => {
+    await deleteProject(c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  app.post("/api/projects/:id/collections", async (c) => {
+    const { collectionId } = await c.req.json();
+    await addCollectionToProject(c.req.param("id"), collectionId);
+    return c.json({ ok: true });
+  });
+  app.delete("/api/projects/:id/collections/:collectionId", async (c) => {
+    await removeCollectionFromProject(c.req.param("id"), c.req.param("collectionId"));
+    return c.json({ ok: true });
   });
   app.delete("/api/collections/:id", async (c) => {
     await deleteCollection(c.req.param("id"));
@@ -342,13 +404,19 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   /* ------------------------------------------------------------- MCP */
-  app.all("/mcp", async (c) => {
+  // /mcp sees the whole library; /mcp/<project-slug> (or /mcp?project=...) only that project.
+  const mcpHandler = async (c: any) => {
+    const ref = c.req.param("project") ?? c.req.query("project");
+    const project = ref ? await resolveProject(ref) : null;
+    if (ref && !project) return c.json({ error: `unknown project: ${ref}` }, 404);
     // Stateless: a fresh server + transport per request (works on serverless too).
-    const server = createMcpServer(deps);
+    const server = createMcpServer(deps, { project });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(c.req.raw);
-  });
+  };
+  app.all("/mcp", mcpHandler);
+  app.all("/mcp/:project", mcpHandler);
 
   return app;
 }

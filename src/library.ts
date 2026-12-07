@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./db/client.js";
 import { flowSteps, flows, items, sources, type Flow, type Source } from "./db/schema.js";
 import { newId } from "./lib/ids.js";
-import { itemToDto, type ItemDto } from "./queries.js";
+import { itemToDto, projectScope, projectSourceScope, type ItemDto } from "./queries.js";
 import { getStorage } from "./storage/index.js";
 import { FLOW_GROUPS, SCREEN_PATTERN_GROUPS, UI_ELEMENT_GROUPS, labelOf, type Group } from "./taxonomy.js";
 
@@ -76,7 +76,7 @@ function appFromRow(r: Record<string, any>): AppDto {
 const APP_COLUMNS = sql`
   s.*,
   (SELECT count(*) FROM items i WHERE i.source_id = s.id AND i.kind = 'screen')::int AS screens,
-  (SELECT count(*) FROM items i WHERE i.source_id = s.id AND i.kind <> 'screen')::int AS elements,
+  (SELECT count(*) FROM items i WHERE i.source_id = s.id AND i.kind <> 'screen' AND i.duplicate_of IS NULL)::int AS elements,
   (SELECT count(*) FROM flows f WHERE f.source_id = s.id)::int AS flow_count,
   (SELECT max(i.created_at) FROM items i WHERE i.source_id = s.id) AS last_at,
   (SELECT json_agg(x) FROM (
@@ -93,11 +93,13 @@ export async function listApps(p: {
   category?: string | string[];
   q?: string;
   sort?: "latest" | "oldest" | "name" | "screens";
+  projectId?: string;
   limit?: number;
   offset?: number;
 }) {
   const db = await getDb();
   const where: SQL[] = [sql`EXISTS (SELECT 1 FROM items i WHERE i.source_id = s.id AND i.kind = 'screen')`];
+  if (p.projectId) where.push(projectSourceScope(p.projectId, sql`s.id`));
   const platforms = list(p.platform);
   if (platforms.length) where.push(sql`s.platform IN (${sql.join(platforms.map((x) => sql`${x}`), sql`, `)})`);
   const cats = list(p.category);
@@ -134,7 +136,7 @@ export async function getApp(id: string) {
     await db.execute(sql`
       SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS version,
              count(*) FILTER (WHERE kind = 'screen')::int AS screens,
-             count(*) FILTER (WHERE kind <> 'screen')::int AS elements
+             count(*) FILTER (WHERE kind <> 'screen' AND duplicate_of IS NULL)::int AS elements
       FROM items WHERE source_id = ${id} GROUP BY 1 ORDER BY 1 DESC`),
   ).map((r) => ({ version: String(r.version), screens: Number(r.screens), elements: Number(r.elements) }));
 
@@ -205,11 +207,13 @@ export async function listFlows(p: {
   itemId?: string;
   /** Device tag (desktop, mobile-web, ...) the flow's first screen carries. */
   tag?: string;
+  projectId?: string;
   limit?: number;
   offset?: number;
 }) {
   const db = await getDb();
   const where: SQL[] = [sql`TRUE`];
+  if (p.projectId) where.push(projectSourceScope(p.projectId, sql`f.source_id`));
   if (p.tag)
     where.push(sql`EXISTS (SELECT 1 FROM flow_steps fs JOIN items i ON i.id = fs.item_id
       WHERE fs.flow_id = f.id AND ${p.tag} = ANY(i.tags))`);
@@ -371,7 +375,7 @@ export async function createCaptureFlows(input: {
 /* ---------------------------------------------------------------- Facets */
 
 /** Counts for every filter value, scoped to a set of platforms (and optionally one app). */
-export async function facets(p: { platform?: string | string[]; sourceId?: string }) {
+export async function facets(p: { platform?: string | string[]; sourceId?: string; projectId?: string; tag?: string }) {
   const db = await getDb();
   const platforms = list(p.platform);
   const itemCond = sql.join(
@@ -379,6 +383,8 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
       sql`TRUE`,
       ...(platforms.length ? [sql`i.platform IN (${sql.join(platforms.map((x) => sql`${x}`), sql`, `)})`] : []),
       ...(p.sourceId ? [sql`i.source_id = ${p.sourceId}`] : []),
+      ...(p.projectId ? [projectScope(p.projectId, { id: sql`i.id`, sourceId: sql`i.source_id` })] : []),
+      ...(p.tag ? [sql`${p.tag} = ANY(i.tags)`] : []),
     ],
     sql` AND `,
   );
@@ -387,6 +393,7 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
       sql`EXISTS (SELECT 1 FROM items i WHERE i.source_id = s.id AND i.kind = 'screen')`,
       ...(platforms.length ? [sql`s.platform IN (${sql.join(platforms.map((x) => sql`${x}`), sql`, `)})`] : []),
       ...(p.sourceId ? [sql`s.id = ${p.sourceId}`] : []),
+      ...(p.projectId ? [projectSourceScope(p.projectId, sql`s.id`)] : []),
     ],
     sql` AND `,
   );
@@ -395,6 +402,7 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
       sql`f.type IS NOT NULL`,
       ...(platforms.length ? [sql`f.platform IN (${sql.join(platforms.map((x) => sql`${x}`), sql`, `)})`] : []),
       ...(p.sourceId ? [sql`f.source_id = ${p.sourceId}`] : []),
+      ...(p.projectId ? [projectSourceScope(p.projectId, sql`f.source_id`)] : []),
     ],
     sql` AND `,
   );
@@ -406,7 +414,7 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
       WHERE i.kind = 'screen' AND ${itemCond} GROUP BY v
     UNION ALL
     SELECT 'ui', i.type, count(*)::int FROM items i
-      WHERE i.kind IN ('section', 'component') AND i.type IS NOT NULL AND ${itemCond} GROUP BY i.type
+      WHERE i.kind IN ('section', 'component') AND i.type IS NOT NULL AND i.duplicate_of IS NULL AND ${itemCond} GROUP BY i.type
     UNION ALL
     SELECT 'flow', f.type, count(*)::int FROM flows f WHERE ${flowCond} GROUP BY f.type
     UNION ALL

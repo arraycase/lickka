@@ -15,13 +15,15 @@ import {
 } from "./browser.js";
 import { crop, imageInfo } from "./image.js";
 import { fetchIcon } from "./icon.js";
-import { createItemFromImage, domainOf, toPixels, upsertSource } from "./pipeline.js";
+import { createItemFromImage, domainOf, toPixels, upsertSource, dedupeSource } from "./pipeline.js";
 import { normaliseUrl } from "../lib/sources.js";
 import { getStorage } from "../storage/index.js";
 
 export interface CaptureResult {
   sourceId: string;
   screens: string[];
+  /** Sections/components marked as repeats of ones already saved for this site. */
+  duplicates?: number;
 }
 
 /**
@@ -134,6 +136,9 @@ export async function captureWebsite(
             bbox: box,
             html: s.html || null,
             textContent: s.text,
+            tags: [...deviceTags, ...(s.info ? [`layout-${s.info.layout}`] : [])],
+            styleTags: s.styleTags ?? [],
+            tokens: s.info ? { section: s.info } : {},
             position: pos++,
             status: "pending",
           });
@@ -163,7 +168,9 @@ export async function captureWebsite(
       }
     }
   }
-  return { sourceId: sourceId!, screens };
+  // Collapse the nav, footer and other blocks repeated across this site's pages.
+  const duplicates = sourceId! ? await dedupeSource(sourceId!) : 0;
+  return { sourceId: sourceId!, screens, duplicates };
 }
 
 export { normaliseUrl } from "../lib/sources.js";

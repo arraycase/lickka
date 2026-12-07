@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api, fileUrl, type Item, type ItemDetail } from "../api";
+import { api, fileUrl, type Item, type ItemDetail, type SectionInfo } from "../api";
 import { copy, copyImage, useApi, useKey } from "../hooks";
 import { useModal } from "../modal";
 import { PLATFORM_LABEL, label } from "../taxonomy";
@@ -13,6 +13,7 @@ import {
   DownloadIcon,
   ExternalIcon,
   FlowIcon,
+  GlobeIcon,
   MoreIcon,
   RefreshIcon,
   TrashIcon,
@@ -47,7 +48,7 @@ export function ItemModal() {
 
   if (!id) return null;
   return (
-    <div className="anim-fade fixed inset-0 z-50 flex items-stretch justify-center bg-black/55 px-3 py-3 sm:px-16 sm:py-5" onMouseDown={() => modal.close()}>
+    <div className="backdrop-glass anim-fade fixed inset-0 z-50 flex items-stretch justify-center px-3 py-3 sm:px-16 sm:py-5" onMouseDown={() => modal.close()}>
       {prev && (
         <NavArrow side="left" onClick={() => modal.open(prev)} />
       )}
@@ -56,7 +57,7 @@ export function ItemModal() {
       )}
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="anim-pop flex w-full max-w-[1400px] overflow-hidden rounded-3xl bg-white shadow-[0_30px_90px_rgba(0,0,0,0.35)]"
+        className="glass-thick anim-pop flex w-full max-w-[1400px] overflow-hidden rounded-[30px]"
       >
         <ModalBody key={id} id={id} highlight={highlight} position={index >= 0 ? `${index + 1} / ${list.length}` : null} />
       </div>
@@ -70,7 +71,7 @@ function NavArrow({ side, onClick }: { side: "left" | "right"; onClick: () => vo
       onMouseDown={(e) => e.stopPropagation()}
       onClick={onClick}
       className={cx(
-        "absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/95 text-ink shadow-lg transition hover:scale-105 sm:grid",
+        "glass absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-ink transition hover:scale-105 sm:grid",
         side === "left" ? "left-3" : "right-3",
       )}
       aria-label={side === "left" ? "Previous" : "Next"}
@@ -93,7 +94,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
     return (
       <div className="flex flex-1">
         <div className="skeleton flex-1" />
-        <div className="w-[380px] border-l border-line" />
+        <div className="w-[380px] border-l border-black/[0.06]" />
       </div>
     );
 
@@ -125,7 +126,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
   return (
     <>
       {/* ---------------------------------------------------- image */}
-      <div className="relative flex min-w-0 flex-1 flex-col bg-surface">
+      <div className="relative flex min-w-0 flex-1 flex-col bg-[linear-gradient(180deg,rgba(236,236,238,0.7),rgba(244,244,246,0.55))]">
         <div className="flex h-14 shrink-0 items-center gap-2 px-4">
           {(sections.length > 0 || components.length > 0) && (
             <Segmented<Overlay>
@@ -142,7 +143,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
           {parent && (
             <button
               onClick={() => modal.open(parent.id)}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-xs font-medium shadow-sm hover:bg-hover"
+              className="glass inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium"
             >
               <ChevronLeft size={14} /> View in screen
             </button>
@@ -224,8 +225,8 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
       </div>
 
       {/* ---------------------------------------------------- sidebar */}
-      <aside className="flex w-[380px] shrink-0 flex-col border-l border-line">
-        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+      <aside className="flex w-[380px] shrink-0 flex-col border-l border-black/[0.06] bg-white/55">
+        <div className="flex items-center gap-3 border-b border-black/[0.06] px-5 py-4">
           <Link to={`/app/${source.id}`} onClick={() => modal.close()} className="flex min-w-0 flex-1 items-center gap-3">
             <AppIcon url={source.iconUrl ?? item.sourceIconUrl} name={source.name} size={36} />
             <div className="min-w-0">
@@ -245,7 +246,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
           <SaveMenu itemId={item.id} saved={data.collections.map((c) => c.id)} onSaved={refresh} align="left" />
           <IconButton
             label="Copy image"
-            className="bg-surface"
+            className="glass"
             onClick={async () => {
               try {
                 await copyImage(fileUrl(item.imageUrl ?? item.previewUrl));
@@ -258,7 +259,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
             <CopyIcon size={18} />
           </IconButton>
           <a href={fileUrl(item.imageUrl)} download target="_blank" rel="noreferrer">
-            <IconButton label="Download original" className="bg-surface">
+            <IconButton label="Download original" className="glass">
               <DownloadIcon size={18} />
             </IconButton>
           </a>
@@ -266,7 +267,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
             <Menu
               width={230}
               trigger={() => (
-                <IconButton label="More" className="bg-surface">
+                <IconButton label="More" className="glass">
                   <MoreIcon size={18} />
                 </IconButton>
               )}
@@ -353,6 +354,31 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
             </Field>
           )}
 
+          {item.kind === "section" && (item.tokens as { section?: SectionInfo }).section && (
+            <SectionFacts info={(item.tokens as { section: SectionInfo }).section} />
+          )}
+
+          {data.appearsOn.length > 1 && (
+            <Field title={`Same ${item.kind === "section" ? "section" : "element"} on ${data.appearsOn.length} pages`}>
+              <div className="space-y-1">
+                {data.appearsOn.map((a) => (
+                  <button
+                    key={a.itemId}
+                    onClick={() => modal.open(a.screenId)}
+                    className={cx(
+                      "flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium hover:bg-black/[0.04]",
+                      a.itemId === item.id && "bg-black/[0.04]",
+                    )}
+                  >
+                    <GlobeIcon size={15} className="shrink-0 text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{a.pageUrl ? new URL(a.pageUrl).pathname : a.title}</span>
+                    {a.itemId === data.canonicalId && <span className="text-[11px] text-faint">first seen</span>}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          )}
+
           {data.flows.length > 0 && (
             <Field title="In flows">
               <div className="space-y-1">
@@ -361,7 +387,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
                     key={f.id}
                     to={`/flow/${f.id}`}
                     onClick={() => modal.close()}
-                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[13px] font-medium hover:bg-surface"
+                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[13px] font-medium hover:bg-black/[0.04]"
                   >
                     <FlowIcon size={16} className="text-muted" />
                     <span className="flex-1 truncate">{f.name}</span>
@@ -413,7 +439,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
           )}
         </div>
 
-        <div className="space-y-1 border-t border-line px-5 py-3 text-[11.5px] text-muted">
+        <div className="space-y-1 border-t border-black/[0.06] px-5 py-3 text-[11.5px] text-muted">
           <div className="flex flex-wrap gap-x-3">
             {ptW && ptH && (
               <span>
@@ -431,6 +457,52 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
         </div>
       </aside>
     </>
+  );
+}
+
+const LAYOUTS: Record<string, string> = { grid: "Grid", split: "Split (media + text)", centered: "Centered", "two-column": "Two columns", stack: "Stacked" };
+
+/** Measured facts about a page section: layout, background, heading, contents. */
+function SectionFacts({ info }: { info: SectionInfo }) {
+  const c = info.counts ?? {};
+  const rows: Array<[string, React.ReactNode]> = [
+    ["Layout", `${LAYOUTS[info.layout] ?? info.layout}${info.columns > 1 ? ` · ${info.columns} columns` : ""}${info.repeats > 2 ? ` · ${info.repeats} repeated items` : ""}`],
+    ["Alignment", info.align === "center" ? "Centered" : "Left"],
+    [
+      "Background",
+      <span className="inline-flex items-center gap-1.5">
+        {info.background && <span className="h-3.5 w-3.5 rounded-full ring-1 ring-black/10" style={{ background: info.background }} />}
+        <span className="font-mono text-[12px]">{info.background}</span>
+        <span className="text-muted">· {info.theme}{info.gradient ? " · gradient" : ""}{info.backgroundImage ? " · image" : ""}</span>
+      </span>,
+    ],
+    ...(info.heading ? ([["Heading", `${info.heading}${info.headingSize ? ` — ${info.headingSize}px` : ""}${info.headingFont ? ` ${info.headingFont}` : ""}`]] as Array<[string, React.ReactNode]>) : []),
+    ...(info.subheading ? ([["Subheading", info.subheading]] as Array<[string, React.ReactNode]>) : []),
+    [
+      "Contains",
+      [
+        c.buttons && `${c.buttons} buttons`,
+        c.links && `${c.links} links`,
+        c.media && `${c.media} images`,
+        c.inputs && `${c.inputs} inputs`,
+        c.headings && `${c.headings} headings`,
+      ]
+        .filter(Boolean)
+        .join(", ") || "—",
+    ],
+    ["Height", `${info.height}px`],
+  ];
+  return (
+    <Field title="Section">
+      <div className="overflow-hidden rounded-2xl ring-1 ring-black/[0.06]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3 border-b border-black/[0.05] px-3 py-2 text-[12.5px] last:border-0">
+            <div className="w-24 shrink-0 text-muted">{k}</div>
+            <div className="min-w-0 flex-1 break-words">{v}</div>
+          </div>
+        ))}
+      </div>
+    </Field>
   );
 }
 

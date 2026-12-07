@@ -50,7 +50,7 @@ export default function ActivityPage() {
         {!data && <Spinner />}
         {data && !data.length && <Empty title="Nothing yet">Captures, imports and uploads show up here while they run.</Empty>}
         {data && data.length > 0 && (
-          <div className="divide-y divide-line overflow-hidden rounded-3xl border border-line">
+          <div className="glass divide-y divide-black/[0.05] overflow-hidden rounded-[24px]">
             {data.map((j) => {
               const d = describe(j);
               const item = resultItem(j);

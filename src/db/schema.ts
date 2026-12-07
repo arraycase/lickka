@@ -96,12 +96,19 @@ export const items = pgTable(
     searchText: text("search_text").notNull().default(""),
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMS }),
     pageUrl: text("page_url"),
+    /**
+     * Set when this section/component is the same as one already in the library for this
+     * site, device and colour scheme (the nav and footer repeat on every page). Browse lists
+     * hide these; the screen still shows them in its overlay.
+     */
+    duplicateOf: text("duplicate_of"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
     index("items_source_idx").on(t.sourceId),
     index("items_parent_idx").on(t.parentId),
+    index("items_duplicate_idx").on(t.duplicateOf),
     index("items_kind_idx").on(t.kind, t.createdAt),
     index("items_fts_idx").using("gin", sql`to_tsvector('english', ${t.searchText})`),
   ],
@@ -128,6 +135,44 @@ export const collectionItems = pgTable(
   },
   (t) => [primaryKey({ columns: [t.collectionId, t.itemId] })],
 );
+
+/**
+ * A project groups collections (and whole apps/sites) for one product you are building.
+ * Agents can be pointed at a project — over MCP, by id/slug or a project-scoped URL — and
+ * then only see its references, plus its brief.
+ */
+export const projects = pgTable("projects", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  /** Free-form guidance for agents: product, audience, style direction, do's and don'ts. */
+  brief: text("brief"),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const projectCollections = pgTable(
+  "project_collections",
+  {
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    collectionId: text("collection_id").notNull().references(() => collections.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.collectionId] })],
+);
+
+export const projectSources = pgTable(
+  "project_sources",
+  {
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    sourceId: text("source_id").notNull().references(() => sources.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.sourceId] })],
+);
+
+export type Project = typeof projects.$inferSelect;
 
 /** A named sequence of screens from one app/site (e.g. "Onboarding", "Checkout"). */
 export const flows = pgTable(

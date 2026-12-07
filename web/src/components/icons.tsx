@@ -48,3 +48,6 @@ export const GlobeIcon = make(<><circle cx="12" cy="12" r="9" /><path d="M3 12h1
 export const EditIcon = make(<><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>);
 export const FlowIcon = make(<><rect x="3" y="4" width="6" height="10" rx="1.5" /><rect x="15" y="10" width="6" height="10" rx="1.5" /><path d="M9 9h3a2 2 0 0 1 2 2v1M14 12l1.5-1.5M14 12l-1.5-1.5" /></>);
 export const ImageIcon = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="m21 16-5-5-9 9" /></>);
+export const FolderIcon = make(<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z" />);
+export const SectionsIcon = make(<><rect x="3" y="3.5" width="18" height="4" rx="1.2" /><rect x="3" y="10" width="18" height="6" rx="1.2" /><rect x="3" y="18.5" width="18" height="2" rx="1" /></>);
+export const LinkIcon = make(<><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>);

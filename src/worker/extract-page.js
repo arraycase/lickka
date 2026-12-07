@@ -68,44 +68,194 @@
   };
   visit(findContainer(document.body), 0);
 
-  // Merge tiny slivers into the previous section and drop invisible ones.
-  const sectionOut = [];
-  for (const el of sections) {
-    const r = rectOf(el);
-    if (r.h < 32 || r.y >= docH) continue;
+  /* ------------------------------------------------- section analysis */
+  const toHex = (c) => {
+    const m = (c || "").match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    return "#" + m.slice(0, 3).map((v) => Math.round(Number(v)).toString(16).padStart(2, "0")).join("");
+  };
+  const lum = (c) => {
+    const m = (c || "").match(/[\d.]+/g);
+    if (!m) return 1;
+    const [r, g, b] = m.map(Number);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  };
+  const effectiveBg = (el) => {
+    for (let cur = el; cur && cur !== document.documentElement; cur = cur.parentElement) {
+      const cs = styleOf(cur);
+      const gradient = /gradient/.test(cs.backgroundImage || "");
+      const image = /url\(/.test(cs.backgroundImage || "");
+      if (gradient || image || !transparent(cs.backgroundColor))
+        return { color: transparent(cs.backgroundColor) ? null : cs.backgroundColor, gradient, image };
+    }
+    const root = styleOf(document.documentElement).backgroundColor;
+    return { color: transparent(root) ? "rgb(255, 255, 255)" : root, gradient: false, image: false };
+  };
+  // Largest set of same-width siblings: card grids, feature columns, logo rows.
+  const gridInfo = (root) => {
+    let best = { cols: 1, items: 0 };
+    const els = [root, ...root.querySelectorAll("div,ul,ol,section,dl")].slice(0, 600);
+    for (const el of els) {
+      if (el.children.length < 2 || el.children.length > 60) continue;
+      const rs = Array.from(el.children)
+        .map((k) => k.getBoundingClientRect())
+        .filter((r) => r.width >= 90 && r.height >= 36);
+      if (rs.length < 2) continue;
+      const w0 = rs[0].width;
+      const similar = rs.filter((r) => Math.abs(r.width - w0) <= w0 * 0.15);
+      if (similar.length < 2) continue;
+      const cols = similar.filter((r) => Math.abs(r.top - similar[0].top) < 12).length;
+      if (similar.length > best.items || (similar.length === best.items && cols > best.cols)) best = { cols, items: similar.length };
+    }
+    return best;
+  };
+  const buttonsIn = (el) =>
+    Array.from(el.querySelectorAll("button, [role=button], a, input[type=submit]")).filter(
+      (b) => b.tagName !== "A" || looksLikeButtonEl(b),
+    ).length;
+  const looksLikeButtonEl = (el) => {
+    const cs = styleOf(el);
+    const r = el.getBoundingClientRect();
+    const filled = !transparent(cs.backgroundColor) || cs.backgroundImage !== "none";
+    const bordered = parseFloat(cs.borderTopWidth) >= 1 && cs.borderTopStyle !== "none";
+    return (filled || bordered) && r.height >= 24 && r.height <= 88 && r.width <= 420;
+  };
+
+  const analyse = (el, r, index, total) => {
     const tag = el.tagName.toLowerCase();
-    const heading = el.querySelector("h1,h2,h3");
-    const text = clean(el.innerText, 600);
-    const lower = (text + " " + (el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
+    const role = el.getAttribute("role");
+    const h = el.querySelector("h1,h2,h3,[role=heading]");
+    const hs = h ? styleOf(h) : null;
+    const headingSize = hs ? parseFloat(hs.fontSize) : 0;
+    let sub = null;
+    if (h) {
+      let n = h.nextElementSibling;
+      for (let i = 0; n && i < 3; i++, n = n.nextElementSibling)
+        if (/^(P|DIV|SPAN)$/.test(n.tagName) && clean(n.innerText, 300).length > 20) { sub = clean(n.innerText, 300); break; }
+    }
+    const text = clean(el.innerText, 2000);
+    const lower = (text + " " + (el.id || "") + " " + (el.getAttribute("aria-label") || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
+    const media = Array.from(el.querySelectorAll("img, picture, video, canvas, svg")).filter((m) => {
+      const mr = m.getBoundingClientRect();
+      return mr.width >= 24 && mr.height >= 16 && isVisible(m);
+    });
+    const bigMedia = media.filter((m) => m.getBoundingClientRect().width >= r.w * 0.3);
+    const smallLogos = media.filter((m) => {
+      const mr = m.getBoundingClientRect();
+      return mr.height <= 80 && mr.width <= 240;
+    });
+    const avatars = media.filter((m) => {
+      const mr = m.getBoundingClientRect();
+      const cs = styleOf(m);
+      return mr.width <= 120 && Math.abs(mr.width - mr.height) < 6 && (cs.borderRadius.includes("50%") || parseFloat(cs.borderRadius) >= mr.width / 2 - 1);
+    });
+    const grid = gridInfo(el);
+    const bg = effectiveBg(el);
+    const bigNumbers = Array.from(el.querySelectorAll("*")).slice(0, 800).filter((x) => {
+      if (x.children.length > 0) return false;
+      const t = clean(x.textContent, 20);
+      return /^[$€£]?\d[\d,.]*\s?(%|[kKmMbB]\+?|x|\+|ms|s|h)?$/.test(t) && parseFloat(styleOf(x).fontSize) >= 28;
+    }).length;
+    const counts = {
+      headings: el.querySelectorAll("h1,h2,h3,h4").length,
+      buttons: buttonsIn(el),
+      links: el.querySelectorAll("a").length,
+      media: media.length,
+      inputs: el.querySelectorAll("input:not([type=hidden]),textarea,select").length,
+      textareas: el.querySelectorAll("textarea").length,
+      tables: el.querySelectorAll("table").length,
+      details: el.querySelectorAll("details").length,
+      articles: el.querySelectorAll("article").length,
+      quotes: el.querySelectorAll("blockquote, q, figure > blockquote").length + (text.match(/[“”"]/g) || []).length / 2,
+    };
+    const centered = hs ? hs.textAlign === "center" || (h.getBoundingClientRect().left + h.getBoundingClientRect().width / 2 - (r.x + r.w / 2)) ** 2 < 900 : false;
+    const split = bigMedia.some((m) => {
+      const mr = m.getBoundingClientRect();
+      return mr.width < r.w * 0.7 && h && Math.abs(mr.top - h.getBoundingClientRect().top) < Math.max(mr.height, 200);
+    });
+    const layout = grid.cols >= 3 ? "grid" : split ? "split" : centered ? "centered" : grid.cols === 2 ? "two-column" : "stack";
+
     let guess = "content";
-    if (tag === "nav" || el.getAttribute("role") === "navigation") guess = "navigation";
-    else if (tag === "header" || (sectionOut.length === 0 && r.h < 140)) guess = "navigation";
-    else if (tag === "footer" || el.getAttribute("role") === "contentinfo") guess = "footer";
-    else if (el.querySelector("h1") && r.y < vh * 1.2) guess = "hero";
-    else if (/pricing|per month|\/mo\b|\/month|billed/.test(lower)) guess = "pricing";
-    else if (/faq|frequently asked/.test(lower) || el.querySelectorAll("details").length >= 3) guess = "faq";
-    else if (/testimonial|what (our )?customers|loved by|reviews?\b/.test(lower)) guess = "testimonials";
-    else if (/trusted by|used by|logos?/.test(lower) && el.querySelectorAll("img,svg").length >= 4 && r.h < 400) guess = "logo-cloud";
-    else if (el.querySelector("form input[type=email]") && r.h < 600) guess = "newsletter";
+    const is = (re) => re.test(lower);
+    if (tag === "nav" || role === "navigation" || role === "banner" || tag === "header" || (index === 0 && r.h < 160)) guess = "navigation";
+    else if (tag === "footer" || role === "contentinfo" || (index === total - 1 && counts.links >= 8 && headingSize < 28)) guess = "footer";
+    else if (index <= 2 && r.y < vh * 1.2 && (el.querySelector("h1") || headingSize >= 40)) guess = "hero";
+    else if (is(/pricing|per month|\/mo\b|\/month|billed (annually|monthly)|per seat|per user/)) guess = "pricing";
+    else if (is(/\bfaqs?\b|frequently asked|questions\?/) || counts.details >= 3) guess = "faq";
+    else if (counts.tables && el.querySelector("table tr:nth-child(4)") || is(/\bcompare\b|comparison|\bvs\.?\b/)) guess = "comparison";
+    else if (is(/testimonial|what (our )?(customers|users|people) (say|are saying)|loved by|wall of love/) || (counts.quotes >= 2 && avatars.length >= 2)) guess = "testimonials";
+    else if (is(/integrat|works with|connects? (with|to) your/) && smallLogos.length >= 4) guess = "integrations";
+    else if ((smallLogos.length >= 4 || is(/trusted by|used by|loved by teams|customers include|backed by/)) && r.h < 420 && text.length < 260 && counts.headings <= 1) guess = "logo-cloud";
+    else if (bigNumbers >= 3 && text.length < 700) guess = "stats";
+    else if (is(/\bour team\b|meet the|founders|leadership|our people/) && avatars.length + bigMedia.length >= 3) guess = "team";
+    else if (is(/\bblog\b|articles|latest posts|read more|from the journal|news/) && (counts.articles >= 2 || grid.items >= 3)) guess = "blog-list";
+    else if (counts.textareas || (is(/contact us|get in touch|talk to (sales|us)/) && counts.inputs >= 2)) guess = "contact";
+    else if (el.querySelector("input[type=email]") && r.h < 600) guess = "newsletter";
+    else if (is(/how it works|step 1|\b(three|3|four|4) (simple |easy )?steps\b|get started in/)) guess = "how-it-works";
+    else if (is(/\brated\b|★|\bstars?\b|\bg2\b|capterra|trustpilot|\d[\d,.]*\+? (customers|teams|companies|users)/)) guess = "social-proof";
+    else if (r.h < vh * 0.9 && counts.headings >= 1 && counts.headings <= 2 && counts.buttons >= 1 && text.length < 420 && grid.items < 3) guess = "cta";
+    else if (grid.items >= 3 && counts.headings >= 3) guess = "features";
+    else if (split) guess = "feature-detail";
+
+    const bgColor = bg.color || "rgb(255, 255, 255)";
+    const styleTags = [lum(bgColor) < 0.45 ? "dark" : "light"];
+    if (bg.gradient) styleTags.push("gradient");
+    if (bg.image || bigMedia.some((m) => m.tagName === "IMG" || m.tagName === "VIDEO")) styleTags.push("photographic");
+
+    return {
+      guess,
+      heading: h ? clean(h.innerText, 160) : null,
+      text: clean(text, 600),
+      info: {
+        layout,
+        columns: grid.cols,
+        repeats: grid.items,
+        align: centered ? "center" : "left",
+        background: toHex(bgColor),
+        theme: styleTags[0],
+        gradient: bg.gradient,
+        backgroundImage: bg.image,
+        heading: h ? clean(h.innerText, 160) : null,
+        headingSize: headingSize ? Math.round(headingSize) : null,
+        headingFont: hs ? hs.fontFamily.split(",")[0].replace(/["']/g, "").trim() : null,
+        subheading: sub,
+        counts,
+        height: Math.round(r.h),
+      },
+      styleTags,
+    };
+  };
+
+  // Drop slivers and invisible blocks, then classify what is left.
+  const kept = sections.filter((el) => {
+    const r = rectOf(el);
+    return r.h >= 32 && r.y < docH;
+  });
+  const sectionOut = [];
+  kept.forEach((el, index) => {
+    const r = rectOf(el);
+    const a = analyse(el, r, index, kept.length);
     sectionOut.push({
       x: 0,
       y: Math.max(0, r.y),
       w: Math.min(vw, Math.max(r.w, vw)),
       h: Math.min(r.h, docH - Math.max(0, r.y)),
-      tag,
+      tag: el.tagName.toLowerCase(),
       role: el.getAttribute("role"),
       id: el.id || null,
-      heading: heading ? clean(heading.innerText, 160) : null,
-      guess,
-      text,
+      heading: a.heading,
+      guess: a.guess,
+      text: a.text,
+      info: a.info,
+      styleTags: a.styleTags,
       html: cleanHtml(el, 20000),
     });
-  }
+  });
   // Fallback: no usable structure → viewport-sized slices.
   if (sectionOut.length < 2 && docH > vh * 1.5) {
     sectionOut.length = 0;
     for (let y = 0; y < docH; y += vh)
-      sectionOut.push({ x: 0, y, w: vw, h: Math.min(vh, docH - y), tag: "slice", role: null, id: null, heading: null, guess: "content", text: "", html: "" });
+      sectionOut.push({ x: 0, y, w: vw, h: Math.min(vh, docH - y), tag: "slice", role: null, id: null, heading: null, guess: "content", text: "", info: null, styleTags: [], html: "" });
   }
 
   /* -------------------------------------------------------- components */

@@ -37,4 +37,20 @@ const overview = JSON.parse(text(await client.callTool({ name: "library_overview
 console.log("overview keys:", Object.keys(overview).join(", "));
 const col = JSON.parse(text(await client.callTool({ name: "save_to_collection", arguments: { id: first.id, collection: "Pricing ideas" } })));
 console.log("collection:", col);
-await client.close();
+const projects = JSON.parse(text(await client.callTool({ name: "list_projects", arguments: {} })));
+console.log("projects:", (projects.projects ?? projects).map((p: any) => `${p.slug ?? p.name}`));
+const firstProject = (projects.projects ?? projects)[0];
+if (firstProject) {
+  const scoped = JSON.parse(text(await client.callTool({ name: "search_designs", arguments: { query: "hero", project: firstProject.slug, limit: 3 } })));
+  console.log("search in project:", scoped.total);
+  await client.close();
+  const base = url.replace(/\/mcp\/?.*$/, "/mcp");
+  const pc = new Client({ name: "smoke-project", version: "0.0.0" });
+  await pc.connect(new StreamableHTTPClientTransport(new URL(`${base}/${firstProject.slug}`), { requestInit: { headers } }));
+  console.log("project endpoint instructions:", (pc.getInstructions() ?? "").slice(0, 120).replace(/\n/g, " "));
+  const ps = JSON.parse(text(await pc.callTool({ name: "search_designs", arguments: { query: "navigation", limit: 3 } })));
+  console.log("project endpoint search:", ps.total, ps.results.map((r: any) => r.type));
+  await pc.close();
+} else {
+  await client.close();
+}

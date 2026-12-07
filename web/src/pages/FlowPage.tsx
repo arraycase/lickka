@@ -67,7 +67,7 @@ export default function FlowPage() {
         <Menu
           width={200}
           trigger={() => (
-            <IconButton label="More" className="bg-surface">
+            <IconButton label="More" className="glass">
               <MoreIcon size={18} />
             </IconButton>
           )}
@@ -138,7 +138,7 @@ export default function FlowPage() {
                           saveSteps(ids, actions);
                         }}
                         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                        className="h-7 w-full rounded-lg bg-surface px-2 text-[13px] outline-none"
+                        className="glass-well h-7 w-full rounded-lg px-2 text-[13px] outline-none"
                       />
                     ) : (
                       <button onClick={() => setEditing(i)} className="text-left text-[13px] leading-snug text-ink-2 hover:text-ink">
@@ -147,10 +147,10 @@ export default function FlowPage() {
                     )}
                   </div>
                   <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
-                    <button disabled={i === 0} onClick={() => move(i, -1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-surface disabled:opacity-30" title="Move left">
+                    <button disabled={i === 0} onClick={() => move(i, -1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move left">
                       <ChevronLeft size={15} />
                     </button>
-                    <button disabled={i === steps.length - 1} onClick={() => move(i, 1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-surface disabled:opacity-30" title="Move right">
+                    <button disabled={i === steps.length - 1} onClick={() => move(i, 1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move right">
                       <ChevronRight size={15} />
                     </button>
                   </div>

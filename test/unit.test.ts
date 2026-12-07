@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { guessCategory, pageStyleTags } from "../src/lib/classify.js";
 import { claudeImageSize, dHash, hammingDistance } from "../src/worker/image.js";
 import { upgradeUrls } from "../src/worker/import-image.js";
 import { detectScale, domainOf, toPixels } from "../src/worker/pipeline.js";
@@ -74,5 +75,30 @@ describe("perceptual hash", () => {
     const b = await dHash(await img("#ffffff", false));
     expect(hammingDistance(a, a2)).toBeLessThanOrEqual(3);
     expect(hammingDistance(a, b)).toBeGreaterThan(3);
+  });
+});
+
+describe("guessCategory", () => {
+  it("picks the category the words point to", () => {
+    expect(guessCategory({ title: "Ledger — payments and invoicing for startups", text: "Send invoices, track expenses and run payroll." })).toBe("Finance");
+    expect(guessCategory({ title: "Orbit", description: "Product analytics", text: "funnels retention dashboards for B2B sales teams" })).toBe("Business");
+  });
+  it("returns null when nothing stands out", () => {
+    expect(guessCategory({ title: "Hello", text: "Welcome to our website." })).toBeNull();
+  });
+});
+
+describe("pageStyleTags", () => {
+  it("tags light, minimal pages", () => {
+    const tags = pageStyleTags([{ styleTags: ["light"] }, { styleTags: ["light"] }], [{ hex: "#ffffff" }, { hex: "#111111" }]);
+    expect(tags).toEqual(expect.arrayContaining(["light", "monochrome", "minimal"]));
+  });
+  it("tags dark, colourful pages", () => {
+    const tags = pageStyleTags(
+      [{ styleTags: ["dark", "gradient"] }, { styleTags: ["dark", "gradient"] }, { styleTags: ["light"] }],
+      [{ hex: "#ff0055" }, { hex: "#00cc88" }, { hex: "#3355ff" }],
+    );
+    expect(tags).toEqual(expect.arrayContaining(["dark", "gradient", "colorful"]));
+    expect(tags).not.toContain("minimal");
   });
 });

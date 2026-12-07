@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./db/client.js";
 import {
   captures,
@@ -71,6 +71,10 @@ export interface SearchParams {
   /** Capture date (YYYY-MM-DD): one "version" of an app. */
   version?: string;
   sort?: "latest" | "oldest" | "quality" | "position";
+  /** Only items in this project's collections or from its apps/sites. */
+  projectId?: string;
+  /** Include repeats of a site's nav/footer/etc. Default: only when listing a screen's parts or a collection. */
+  includeDuplicates?: boolean;
   /** Text embedding of `q` (CLIP space) for semantic ranking, when available. */
   embedding?: number[] | null;
   limit?: number;
@@ -114,6 +118,8 @@ export async function searchItems(p: SearchParams) {
     where.push(
       sql`${items.id} IN (SELECT item_id FROM collection_items WHERE collection_id = ${p.collectionId})`,
     );
+  if (p.projectId) where.push(projectScope(p.projectId));
+  if (!(p.includeDuplicates ?? Boolean(p.parentId || p.collectionId))) where.push(isNull(items.duplicateOf));
 
   const q = p.q?.trim();
   let score: SQL | null = null;
@@ -173,6 +179,20 @@ export async function searchItems(p: SearchParams) {
   };
 }
 
+/** Items a project can see: those in its collections, and everything from its apps/sites. */
+export function projectScope(projectId: string, col: { id: SQL; sourceId: SQL } = { id: sql`${items.id}`, sourceId: sql`${items.sourceId}` }): SQL {
+  return sql`(${col.id} IN (SELECT ci.item_id FROM collection_items ci
+      JOIN project_collections pc ON pc.collection_id = ci.collection_id WHERE pc.project_id = ${projectId})
+    OR ${col.sourceId} IN (SELECT ps.source_id FROM project_sources ps WHERE ps.project_id = ${projectId}))`;
+}
+
+/** Apps/sites a project touches: pinned ones, and the apps of items saved in its collections. */
+export function projectSourceScope(projectId: string, sourceCol: SQL): SQL {
+  return sql`(${sourceCol} IN (SELECT ps.source_id FROM project_sources ps WHERE ps.project_id = ${projectId})
+    OR ${sourceCol} IN (SELECT i2.source_id FROM items i2 JOIN collection_items ci ON ci.item_id = i2.id
+      JOIN project_collections pc ON pc.collection_id = ci.collection_id WHERE pc.project_id = ${projectId}))`;
+}
+
 /* ----------------------------------------------------------------- Items */
 
 export async function getItem(id: string) {
@@ -199,6 +219,18 @@ export async function getItem(id: string) {
     .from(collectionItems)
     .innerJoin(collections, eq(collectionItems.collectionId, collections.id))
     .where(eq(collectionItems.itemId, id));
+  // The same nav/footer/... on other pages of this site.
+  const canonical = row.item.duplicateOf ?? row.item.id;
+  const appearsOn =
+    row.item.kind === "screen"
+      ? []
+      : ((
+          (await db.execute(sql`
+            SELECT i.id, p.id AS screen_id, p.page_url, p.title FROM items i JOIN items p ON p.id = i.parent_id
+            WHERE i.id = ${canonical} OR i.duplicate_of = ${canonical} ORDER BY i.created_at`)) as unknown as {
+            rows: Array<{ id: string; screen_id: string; page_url: string | null; title: string | null }>;
+          }
+        ).rows.map((r) => ({ itemId: r.id, screenId: r.screen_id, pageUrl: r.page_url, title: r.title })));
   const inFlows = await db.execute(sql`
     SELECT f.id, f.name, f.type, fs.position FROM flow_steps fs JOIN flows f ON f.id = fs.flow_id
     WHERE fs.item_id = ${row.item.parentId ?? id} ORDER BY f.created_at`);
@@ -211,6 +243,8 @@ export async function getItem(id: string) {
     sections: children.filter((c) => c.kind === "section").map((c) => itemToDto(c)),
     components: children.filter((c) => c.kind === "component").map((c) => itemToDto(c)),
     collections: inCollections,
+    canonicalId: canonical,
+    appearsOn,
   };
 }
 
@@ -219,7 +253,7 @@ export async function similarItems(id: string, opts: { limit?: number; sameKind?
   const [base] = await db.select().from(items).where(eq(items.id, id));
   if (!base?.embedding?.length) return [];
   const vec = sql`${vectorLiteral(base.embedding)}::vector`;
-  const where = [ne(items.id, id), isNotNull(items.embedding)];
+  const where = [ne(items.id, id), isNotNull(items.embedding), isNull(items.duplicateOf)];
   if (opts.sameKind !== false) where.push(eq(items.kind, base.kind));
   const rows = await db
     .select({
@@ -267,11 +301,12 @@ export async function refreshSearchText(id: string) {
   const db = await getDb();
   await db.execute(sql`
     UPDATE items i SET search_text = concat_ws(' ',
-      i.title, i.type, i.kind, i.platform, i.fidelity, i.description,
+      i.title, i.type, replace(i.type, '-', ' '), i.kind, i.platform, i.fidelity, i.description,
+      i.tokens->'section'->>'subheading', i.tokens->'section'->>'layout',
       array_to_string(i.tags, ' '), array_to_string(i.patterns, ' '),
       array_to_string(i.elements, ' '), array_to_string(i.style_tags, ' '),
       left(coalesce(i.text_content, ''), 2000),
-      (SELECT concat_ws(' ', s.name, s.domain) FROM sources s WHERE s.id = i.source_id))
+      (SELECT concat_ws(' ', s.name, s.domain, s.category) FROM sources s WHERE s.id = i.source_id))
     WHERE i.id = ${id}`);
 }
 

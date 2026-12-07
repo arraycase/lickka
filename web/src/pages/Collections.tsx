@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, fileUrl, type Collection, type Item } from "../api";
-import { ElementGrid, GridSkeleton, ScreenGrid } from "../components/cards";
-import { BookmarkIcon, MoreIcon, PlusIcon, TrashIcon } from "../components/icons";
+import { api, type Collection, type Item, type Project } from "../api";
+import { ElementGrid, GridSkeleton, Mosaic, ScreenGrid } from "../components/cards";
+import { BookmarkIcon, FolderIcon, MoreIcon, PlusIcon, TrashIcon } from "../components/icons";
 import { Button, Dialog, Empty, IconButton, Menu, MenuItem, Tabs, toast } from "../components/ui";
 import { useApi } from "../hooks";
 
@@ -29,16 +29,21 @@ export default function CollectionsPage() {
         <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
           {data?.map((c) => (
             <Link key={c.id} to={`/collections/${c.id}`} className="group block">
-              <div className="grid aspect-[16/11] grid-cols-2 grid-rows-2 gap-1.5 overflow-hidden rounded-3xl bg-surface p-1.5 transition-colors group-hover:bg-surface-2">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="overflow-hidden rounded-[18px] bg-white/70">
-                    {c.coverUrls[i] && <img src={fileUrl(c.coverUrls[i])} alt="" className="h-full w-full object-cover object-top" />}
+              <div className="relative">
+                <Mosaic urls={c.coverUrls} className="transition-[filter] group-hover:brightness-[0.98]" />
+                {!!c.projects?.length && (
+                  <div className="absolute bottom-3 left-3 flex flex-wrap gap-1">
+                    {c.projects.map((p) => (
+                      <span key={p.id} className="glass-chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-ink-2">
+                        <FolderIcon size={12} /> {p.name}
+                      </span>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
               <div className="mt-3 px-0.5">
-                <div className="text-[15px] font-semibold">{c.name}</div>
-                <div className="text-[13px] text-muted">{c.count} saved</div>
+                <div className="text-[16px] font-semibold tracking-[-0.01em]">{c.name}</div>
+                <div className="text-[14px] text-muted">{c.count} saved</div>
               </div>
             </Link>
           ))}
@@ -62,7 +67,7 @@ export default function CollectionsPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Onboarding ideas"
-            className="h-11 w-full rounded-xl bg-surface px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
+            className="glass-well h-11 w-full rounded-xl px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
           />
           <div className="flex justify-end">
             <Button variant="primary" disabled={!name.trim()}>
@@ -78,7 +83,8 @@ export default function CollectionsPage() {
 export function CollectionPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { data: cols } = useApi<Collection[]>("/api/collections");
+  const { data: cols, refresh: refreshCols } = useApi<Collection[]>("/api/collections");
+  const { data: projects } = useApi<Project[]>("/api/projects");
   const { data } = useApi<{ total: number; items: Item[] }>(`/api/items?collection=${id}&limit=200`);
   const [tab, setTab] = useState<"screens" | "elements">("screens");
   const col = cols?.find((c) => c.id === id);
@@ -96,17 +102,65 @@ export function CollectionPage() {
         <span className="text-ink">{col?.name}</span>
       </div>
       <div className="flex items-start gap-4">
-        <div className="grid h-[84px] w-[84px] place-items-center rounded-[20px] bg-surface">
+        <div className="tile grid h-[84px] w-[84px] place-items-center rounded-[22px]">
           <BookmarkIcon size={32} />
         </div>
         <div className="min-w-0 flex-1">
           <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.025em]">{col?.name ?? "Collection"}</h1>
           <p className="mt-1 text-[15px] text-muted">{data?.total ?? 0} saved</p>
+          {!!col?.projects?.length && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {col.projects.map((p) => (
+                <Link key={p.id} to={`/projects/${p.slug}`} className="glass inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium">
+                  <FolderIcon size={13} /> {p.name}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
+        <Menu
+          width={260}
+          trigger={() => (
+            <Button variant="glass">
+              <FolderIcon size={16} /> Add to project
+            </Button>
+          )}
+        >
+          {(close) => (
+            <>
+              <div className="px-3 pb-1.5 pt-1 text-xs font-medium text-muted">Projects</div>
+              {!projects?.length && (
+                <MenuItem onClick={() => (close(), navigate("/projects"))} icon={<PlusIcon size={16} />}>
+                  Create a project first
+                </MenuItem>
+              )}
+              {projects?.map((p) => {
+                const inIt = !!col?.projects?.some((x) => x.id === p.id);
+                return (
+                  <MenuItem
+                    key={p.id}
+                    checked={inIt}
+                    onClick={async () => {
+                      close();
+                      await api(inIt ? `/api/projects/${p.id}/collections/${id}` : `/api/projects/${p.id}/collections`, {
+                        method: inIt ? "DELETE" : "POST",
+                        ...(inIt ? {} : { body: JSON.stringify({ collectionId: id }) }),
+                      });
+                      toast(inIt ? `Removed from ${p.name}` : `Added to ${p.name}`);
+                      refreshCols();
+                    }}
+                  >
+                    {p.name}
+                  </MenuItem>
+                );
+              })}
+            </>
+          )}
+        </Menu>
         <Menu
           width={220}
           trigger={() => (
-            <IconButton label="More" className="bg-surface">
+            <IconButton label="More" className="glass">
               <MoreIcon size={18} />
             </IconButton>
           )}
@@ -128,7 +182,7 @@ export function CollectionPage() {
           )}
         </Menu>
       </div>
-      <div className="mt-10 border-b border-line">
+      <div className="mt-10">
         <Tabs
           value={current}
           onChange={setTab}

@@ -15,6 +15,8 @@ import {
   type ItemDto,
 } from "../queries.js";
 import { getStorage } from "../storage/index.js";
+import type { Project } from "../db/schema.js";
+import { addCollectionToProject, getProject, listProjects, resolveProject } from "../projects.js";
 import {
   APP_CATEGORIES,
   FIDELITIES,
@@ -46,6 +48,11 @@ function brief(i: ItemDto & { similarity?: number }) {
     app: i.sourceName,
     app_id: i.sourceId,
     ...(i.kind === "screen" ? { patterns: i.patterns, elements: i.elements.slice(0, 12) } : {}),
+    ...(i.kind === "section" && (i.tokens as { section?: Record<string, unknown> }).section
+      ? (({ layout, columns, background, theme, align }) => ({ layout, columns, background, theme, align }))(
+          (i.tokens as { section: Record<string, unknown> }).section,
+        )
+      : {}),
     colors: i.colors.slice(0, 5).map((c) => c.hex),
     style: i.styleTags,
     size_px: i.width && i.height ? `${i.width}x${i.height}` : null,
@@ -61,15 +68,106 @@ async function imageBlock(itemId: string) {
   return { type: "image" as const, data: file.body.toString("base64"), mimeType: "image/webp" };
 }
 
-export function createMcpServer(deps: McpDeps = {}) {
-  const server = new McpServer(
-    { name: "design-library", version: "0.1.0" },
+export interface McpOptions {
+  /** Scope every tool to this project (the /mcp/<slug> endpoint). */
+  project?: Project | null;
+}
+
+const PROJECT_ARG = z
+  .string()
+  .optional()
+  .describe("Limit to a project (id, slug or name): only its collections and apps. See list_projects.");
+
+export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
+  const scoped = opts.project ?? null;
+  const base =
+    "Private design reference library organised like Mobbin: apps/sites → screens (tagged with screen patterns and UI elements) → flows. " +
+    "Screens, web page sections (navigation, hero, features, pricing, footer…) and UI components come from captured websites, app screenshots and inspiration sources. " +
+    "Use search_designs (or list_apps / list_flows) to find references, then get_design for the image, measured spec (CSS styles / design tokens, in points) and HTML. " +
+    "fidelity='real-device' and 'design-file' items have exact measurements; 'inspiration' items are mood/style references only. " +
+    "Projects group collections for one product: pass `project` to tools, or read list_projects.";
+  const instructions = scoped
+    ? `You are connected to the project "${scoped.name}" (${scoped.slug}) of a private design library. Every tool only sees this project's collections and apps. ` +
+      (scoped.brief ? `Project brief, follow it when choosing references:\n${scoped.brief}\n\n` : "") +
+      (scoped.description ? `About the project: ${scoped.description}\n\n` : "") +
+      base
+    : base;
+  const server = new McpServer({ name: scoped ? `design-library:${scoped.slug}` : "design-library", version: "0.2.0" }, { instructions });
+
+  /** Project to scope a call to: an explicit argument wins over the endpoint's project. */
+  const scopeOf = async (ref?: string): Promise<{ id?: string; error?: string }> => {
+    if (!ref) return { id: scoped?.id };
+    const p = await resolveProject(ref);
+    return p ? { id: p.id } : { error: `Unknown project "${ref}". Call list_projects.` };
+  };
+  const fail = (msg: string) => ({ content: [json({ error: msg })], isError: true });
+
+  server.registerTool(
+    "list_projects",
     {
-      instructions:
-        "Private design reference library organised like Mobbin: apps/sites → screens (tagged with screen patterns and UI elements) → flows. " +
-        "Screens, web page sections and UI components come from captured websites, app screenshots and inspiration sources. " +
-        "Use search_designs (or list_apps / list_flows) to find references, then get_design for the image, measured spec (CSS styles / design tokens, in points) and HTML. " +
-        "fidelity='real-device' and 'design-file' items have exact measurements; 'inspiration' items are mood/style references only.",
+      title: "List projects",
+      description: "Projects group collections and apps for one product, with a brief. Pass a project's slug as `project` to other tools to search only its references.",
+      inputSchema: {},
+    },
+    async () => {
+      const all = scoped ? [(await getProject(scoped.id))!] : await listProjects();
+      return {
+        content: [
+          json(
+            all.map((p) => ({
+              id: p.id,
+              slug: p.slug,
+              name: p.name,
+              description: p.description,
+              brief: p.brief,
+              collections: p.collections.map((c) => `${c.name} (${c.count})`),
+              apps: p.apps.map((a) => a.name),
+              screens: p.screens,
+              ui_elements: p.elements,
+            })),
+          ),
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_project",
+    {
+      title: "Get a project",
+      description: "A project's brief, collections, apps and what kinds of references it holds (screen patterns, UI elements, styles). Read this first when working on that product.",
+      inputSchema: { project: z.string().optional().describe("Project id, slug or name (defaults to the connected project)") },
+    },
+    async ({ project }) => {
+      const ref = project ?? scoped?.id;
+      if (!ref) return fail("Pass project (see list_projects).");
+      const p = await getProject(ref);
+      if (!p) return fail(`Unknown project "${ref}".`);
+      const f = await facets({ projectId: p.id });
+      const top = (m: Record<string, number>, n = 15) =>
+        Object.entries(m)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, n)
+          .map(([k, v]) => `${labelOf(k)} (${v})`);
+      return {
+        content: [
+          json({
+            id: p.id,
+            slug: p.slug,
+            name: p.name,
+            description: p.description,
+            brief: p.brief,
+            collections: p.collections,
+            apps: p.apps.map(({ iconUrl, ...a }) => a),
+            totals: { screens: p.screens, ui_elements: p.elements },
+            screen_patterns: top(f.pattern),
+            ui_elements: top(f.ui),
+            flow_types: top(f.flow),
+            styles: top(f.style, 10),
+            platforms: f.platform,
+          }),
+        ],
+      };
     },
   );
 
@@ -100,10 +198,13 @@ export function createMcpServer(deps: McpDeps = {}) {
         style: z.enum(STYLE_TAGS).optional(),
         source_id: z.string().optional(),
         collection_id: z.string().optional(),
+        project: PROJECT_ARG,
         limit: z.number().int().optional().describe("Default 10, max 50"),
       },
     },
     async (a) => {
+      const scope = await scopeOf(a.project);
+      if (scope.error) return fail(scope.error);
       const embedding = a.query && deps.embedText ? await deps.embedText(a.query) : null;
       const r = await searchItems({
         q: a.query,
@@ -117,6 +218,7 @@ export function createMcpServer(deps: McpDeps = {}) {
         style: a.style,
         sourceId: a.source_id,
         collectionId: a.collection_id,
+        projectId: scope.id,
         embedding,
         limit: Math.min(a.limit ?? 10, 50),
       });
@@ -164,6 +266,9 @@ export function createMcpServer(deps: McpDeps = {}) {
           color_scheme: r.capture.colorScheme,
         },
         parent: r.parent ? brief(r.parent) : null,
+        ...(item.kind !== "screen" && r.appearsOn.length > 1
+          ? { same_on_pages: r.appearsOn.map((a) => a.pageUrl), canonical_id: r.canonicalId }
+          : {}),
         sections: r.sections.map(brief),
         components: r.components.map((c) => ({ ...brief(c), spec: c.tokens })),
       };
@@ -202,11 +307,14 @@ export function createMcpServer(deps: McpDeps = {}) {
         platform: z.enum(PLATFORMS).optional(),
         category: z.enum(APP_CATEGORIES).optional(),
         query: z.string().optional().describe("Name / domain / tagline contains"),
+        project: PROJECT_ARG,
         limit: z.number().int().optional(),
       },
     },
     async (a) => {
-      const r = await listApps({ platform: a.platform, category: a.category, q: a.query, limit: Math.min(a.limit ?? 50, 200) });
+      const scope = await scopeOf(a.project);
+      if (scope.error) return fail(scope.error);
+      const r = await listApps({ platform: a.platform, category: a.category, q: a.query, projectId: scope.id, limit: Math.min(a.limit ?? 50, 200) });
       return {
         content: [
           json({
@@ -235,7 +343,7 @@ export function createMcpServer(deps: McpDeps = {}) {
     {
       title: "Get an app or site",
       description:
-        "One app/site: versions (capture dates), screens, flows, and the design tokens measured on it (colours, fonts, sizes, radii, spacing, CSS variables).",
+        "One app/site: versions (capture dates), screens, flows, its section library (navigation, hero, features, pricing, footer… each once, repeats across pages removed), and the design tokens measured on it (colours, fonts, sizes, radii, spacing, CSS variables).",
       inputSchema: { id: z.string(), version: z.string().optional().describe("YYYY-MM-DD; default all") },
     },
     async ({ id, version }) => {
@@ -243,6 +351,15 @@ export function createMcpServer(deps: McpDeps = {}) {
       if (!r) return { content: [json({ error: "not found" })], isError: true };
       const screens = await searchItems({ sourceId: id, kind: "screen", version, limit: 100, sort: "position" });
       const fl = await listFlows({ sourceId: id, limit: 100 });
+      const secs = await searchItems({ sourceId: id, kind: "section", limit: 200, sort: "position" });
+      const sectionLibrary: Record<string, Array<{ id: string; title: string | null; page_url: string | null; device: string | undefined }>> = {};
+      for (const s of secs.items)
+        (sectionLibrary[s.type ?? "other"] ??= []).push({
+          id: s.id,
+          title: s.title,
+          page_url: s.pageUrl,
+          device: s.tags.find((t) => ["desktop", "tablet", "mobile-web"].includes(t)),
+        });
       return {
         content: [
           json({
@@ -250,6 +367,7 @@ export function createMcpServer(deps: McpDeps = {}) {
             versions: r.versions,
             screens: screens.items.map(brief),
             flows: fl.flows.map((f) => ({ id: f.id, name: f.name, type: f.type, steps: f.steps })),
+            sections: sectionLibrary,
             design_tokens: r.tokens,
           }),
         ],
@@ -267,11 +385,14 @@ export function createMcpServer(deps: McpDeps = {}) {
         type: z.string().optional(),
         platform: z.enum(PLATFORMS).optional(),
         app_id: z.string().optional(),
+        project: PROJECT_ARG,
         limit: z.number().int().optional(),
       },
     },
     async (a) => {
-      const r = await listFlows({ q: a.query, type: a.type, platform: a.platform, sourceId: a.app_id, limit: Math.min(a.limit ?? 20, 100) });
+      const scope = await scopeOf(a.project);
+      if (scope.error) return fail(scope.error);
+      const r = await listFlows({ q: a.query, type: a.type, platform: a.platform, sourceId: a.app_id, projectId: scope.id, limit: Math.min(a.limit ?? 20, 100) });
       return {
         content: [
           json({
@@ -392,8 +513,22 @@ export function createMcpServer(deps: McpDeps = {}) {
 
   server.registerTool(
     "list_collections",
-    { title: "List collections", description: "Saved boards/collections of references.", inputSchema: {} },
-    async () => ({ content: [json(await listCollections())] }),
+    {
+      title: "List collections",
+      description: "Saved boards/collections of references (only the project's when scoped). Search inside one with search_designs collection_id.",
+      inputSchema: { project: PROJECT_ARG },
+    },
+    async ({ project }) => {
+      const scope = await scopeOf(project);
+      if (scope.error) return fail(scope.error);
+      let cols = await listCollections();
+      if (scope.id) {
+        const p = await getProject(scope.id);
+        const ids = new Set(p?.collections.map((c) => c.id));
+        cols = cols.filter((c) => ids.has(c.id));
+      }
+      return { content: [json(cols.map(({ coverUrl, coverUrls, ...c }) => c))] };
+    },
   );
 
   server.registerTool(
@@ -412,6 +547,8 @@ export function createMcpServer(deps: McpDeps = {}) {
       const found = all.find((c) => c.id === collection || c.name.toLowerCase() === collection.toLowerCase());
       const col = found ?? (await createCollection(collection));
       await addToCollection(col.id, id, note);
+      // A collection created from a project's endpoint joins that project.
+      if (!found && scoped) await addCollectionToProject(scoped.id, col.id);
       return { content: [json({ ok: true, collection_id: col.id, collection: col.name })] };
     },
   );
@@ -421,10 +558,12 @@ export function createMcpServer(deps: McpDeps = {}) {
     {
       title: "Library overview",
       description: "Counts and the filter values in use: screen patterns, UI elements, flow types, app categories, platforms, styles.",
-      inputSchema: { platform: z.enum(PLATFORMS).optional() },
+      inputSchema: { platform: z.enum(PLATFORMS).optional(), project: PROJECT_ARG },
     },
-    async ({ platform }) => {
-      const f = await facets({ platform });
+    async ({ platform, project }) => {
+      const scope = await scopeOf(project);
+      if (scope.error) return fail(scope.error);
+      const f = await facets({ platform, projectId: scope.id });
       const labelled = (m: Record<string, number>) =>
         Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, { label: labelOf(k), count: v }]));
       return {
