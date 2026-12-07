@@ -427,7 +427,10 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
       WHERE i.kind = 'screen' AND ${itemCond} GROUP BY v
     UNION ALL
     SELECT 'design', i.design_type, count(*)::int FROM items i
-      WHERE i.kind = 'screen' AND i.design_type IS NOT NULL AND ${itemCond} GROUP BY i.design_type
+      WHERE i.kind IN ('screen', 'video') AND i.design_type IS NOT NULL AND ${itemCond} GROUP BY i.design_type
+    UNION ALL
+    SELECT 'kind', i.kind, count(*)::int FROM items i
+      WHERE i.duplicate_of IS NULL AND ${itemCond} GROUP BY i.kind
     UNION ALL
     SELECT 'review', 'needs-review', count(*)::int FROM items i
       WHERE i.kind = 'screen' AND (i.classification->>'needsReview')::boolean = true AND ${itemCond}`);
@@ -441,6 +444,7 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
     style: {},
     design: {},
     review: {},
+    kind: {},
   };
   for (const r of rowsOf(res)) if (r.value) out[r.facet][r.value] = Number(r.n);
   return out;

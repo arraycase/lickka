@@ -54,7 +54,14 @@ function brief(i: ItemDto & { similarity?: number }) {
           (i.tokens as { section: Record<string, unknown> }).section,
         )
       : {}),
-    ...(i.kind === "screen" && i.designType
+    ...(i.videoUrl
+      ? {
+          video_url: i.videoUrl,
+          video_seconds: i.duration ? Math.round(i.duration * 10) / 10 : null,
+          ...(i.kind === "section" ? { interaction: ((i.tokens as { interaction?: { did?: string[] } }).interaction?.did ?? []).slice(0, 8) } : {}),
+        }
+      : {}),
+    ...((i.kind === "screen" || i.kind === "video") && i.designType
       ? { design_type: i.designType, design_type_confidence: i.classification?.scores[0]?.score ?? null, labelled_by: i.classification?.from }
       : {}),
     colors: i.colors.slice(0, 5).map((c) => c.hex),
@@ -183,7 +190,11 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
         "Search screens, page sections and UI components by text (meaning + keywords) and Mobbin-style filters. Returns compact results; call get_design for details and the image.",
       inputSchema: {
         query: z.string().optional().describe("What you are looking for, e.g. 'dark pricing table with toggle'"),
-        kind: z.enum(ITEM_KINDS).optional(),
+        kind: z
+          .enum(ITEM_KINDS)
+          .optional()
+          .describe("screen, section, component, or video (scroll-throughs of captured sites and uploaded clips)"),
+        has_video: z.boolean().optional().describe("Only items with a recording: videos, and page sections with a clip of them being used (hover, tabs, carousels)"),
         platform: z.enum(PLATFORMS).optional(),
         fidelity: z.enum(FIDELITIES).optional().describe("real-device / design-file = measurable; inspiration = mood only"),
         pattern: z
@@ -220,6 +231,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
       const r = await searchItems({
         q: a.query,
         kind: a.kind,
+        hasVideo: a.has_video,
         platform: a.platform,
         fidelity: a.fidelity,
         type: a.type,

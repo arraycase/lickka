@@ -1,7 +1,7 @@
 import { getDb } from "../db/client.js";
 import { eq } from "drizzle-orm";
 import { captures, flowSteps, sources } from "../db/schema.js";
-import { enqueue, type CaptureWebsitePayload } from "../jobs.js";
+import { enqueue, type CaptureWebsitePayload, type RecordWebsitePayload } from "../jobs.js";
 import { newId } from "../lib/ids.js";
 import {
   autoScroll,
@@ -44,6 +44,7 @@ export async function captureWebsite(
 
   let sourceId: string | null = null;
   const screens: string[] = [];
+  const toRecord: Array<{ screenId: string; viewport: ViewportName }> = [];
 
   for (const vp of viewports) {
     for (const scheme of schemes) {
@@ -118,6 +119,7 @@ export async function captureWebsite(
           status: "pending",
         });
         screens.push(screenId);
+        if (scheme === schemes[0]) toRecord.push({ screenId, viewport: vp });
         const flowId = p.flow?.ids[`${vp}:${scheme}`];
         if (flowId) await db.insert(flowSteps).values({ flowId, itemId: screenId, position: p.flow!.position }).onConflictDoNothing();
 
@@ -170,6 +172,9 @@ export async function captureWebsite(
   }
   // Collapse the nav, footer and other blocks repeated across this site's pages.
   const duplicates = sourceId! ? await dedupeSource(sourceId!) : 0;
+  // Videos take a minute or two per viewport, so they run as their own job after the screenshots.
+  if (p.record !== false && toRecord.length)
+    await enqueue("record_website", { url, colorScheme: schemes[0], screens: toRecord } satisfies RecordWebsitePayload);
   return { sourceId: sourceId!, screens, duplicates };
 }
 

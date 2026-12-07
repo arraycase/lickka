@@ -60,6 +60,12 @@ pnpm browsers
 `pnpm browsers` downloads Chromium for Playwright and its system libraries (it may ask for your sudo password).
 
 ```bash
+sudo apt install -y ffmpeg
+```
+
+ffmpeg turns recordings and uploaded videos into MP4s that play in every browser. Without it, scroll-throughs are kept as WebM, sections get no clips, and video uploads are refused.
+
+```bash
 pnpm build && pnpm start
 ```
 
@@ -73,7 +79,18 @@ Open **Add** in the web app. It has three tabs:
 
 - **Website**: page URLs, devices and light/dark. Tick "Save as a flow" to keep the pages in order as one flow per device.
 - **Image URLs**: Pinterest, Dribbble and similar.
-- **Upload screenshots**: give an app name, platform and category. Uploading again under the same app name adds a new version. Tick "Save as a flow" to keep the files in name order as a flow.
+- **Upload**: screenshots, illustrations and video files (MP4, MOV, WebM). Give an app name, platform and category. Uploading again under the same app name adds a new version. Tick "Save as a flow" to keep the files in name order as a flow. A direct link to a video file under **Image URLs** imports it as a video.
+
+### Videos of websites
+
+Every website capture, at desktop and mobile size, also records two things in a real browser:
+
+- **A scroll-through**: a smooth scroll from the top of the page to the bottom, saved as a video (Videos → Scroll-throughs).
+- **How each section works**: the page is recorded while every section is brought into view and its controls are tried: hover on desktop, tabs, accordions and carousel arrows. Each section gets a clip cropped to it, shown as **Interaction** on the section and under Videos → Section interactions.
+
+A drawn pointer shows what was hovered or tapped. Links and submit buttons are never clicked. If a click leaves the page anyway, the recorder goes back. Recording runs as its own job after the screenshots, so pages show up first. To record an older capture, or to record it again, use **⋯ → Record videos** on the page.
+
+Illustrations, 3D, posters and icons are sorted onto the **Illustrations** page by the classifier, whether they were uploaded as images or as videos.
 
 On an app's page, **Create flow** lets you pick screens in order to build a flow by hand.
 
@@ -154,7 +171,7 @@ An agent connected there only sees that project's references, and the brief is s
 
 | tool | what it does |
 |---|---|
-| `search_designs` | text and visual search with filters (kind, platform, design type, screen pattern, UI element, app category, fidelity, styles) |
+| `search_designs` | text and visual search with filters (kind including `video`, `has_video`, platform, design type, screen pattern, UI element, app category, fidelity, styles). Results carry `video_url` when there is a recording |
 | `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections, components, its app and the flows it is in |
 | `find_similar` | visually similar items |
 | `list_apps` / `get_app` | apps and sites with category, versions, screens, flows, design tokens / CSS variables and, for sites, the section library grouped by type |

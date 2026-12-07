@@ -6,7 +6,7 @@
  * Your corrections are training data: an item you label (or confirm) becomes an example,
  * and items that look like it follow your label from then on.
  */
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql, inArray } from "drizzle-orm";
 import { getDb } from "../db/client.js";
 import { items, type Classification, type Item } from "../db/schema.js";
 import { paletteStyleTags } from "../lib/classify.js";
@@ -73,7 +73,7 @@ async function examplesFor(it: Item, field: "type" | "styles"): Promise<Example[
   const rows = await db
     .select({ designType: items.designType, styleTags: items.styleTags, distance: sql<number>`${items.embedding} <=> ${vec}` })
     .from(items)
-    .where(and(ne(items.id, it.id), eq(items.kind, "screen"), isNotNull(items.embedding), labelled))
+    .where(and(ne(items.id, it.id), inArray(items.kind, ["screen", "video"]), isNotNull(items.embedding), labelled))
     .orderBy(sql`${items.embedding} <=> ${vec}`)
     .limit(9);
   return rows.map((r) => ({
@@ -88,7 +88,7 @@ async function examplesFor(it: Item, field: "type" | "styles"): Promise<Example[
 export async function classifyDesign(itemId: string): Promise<Classification | null> {
   const db = await getDb();
   const [it] = await db.select().from(items).where(eq(items.id, itemId));
-  if (!it || it.kind !== "screen") return null;
+  if (!it || (it.kind !== "screen" && it.kind !== "video")) return null;
   const prev = it.classification;
   const typeLocked = prev?.from === "user" || prev?.from === "claude";
   const stylesLocked = prev?.stylesFrom === "user";
@@ -169,7 +169,7 @@ export async function reclassify(opts: { near?: string; all?: boolean; missing?:
       .where(
         and(
           ne(items.id, base.id),
-          eq(items.kind, "screen"),
+          inArray(items.kind, ["screen", "video"]),
           isNotNull(items.embedding),
           sql`coalesce(${items.classification}->>'from', '') <> 'user'`,
           sql`1 - (${items.embedding} <=> ${vec}) >= ${MIN_SIMILARITY}`,
@@ -182,7 +182,7 @@ export async function reclassify(opts: { near?: string; all?: boolean; missing?:
     const rows = await db
       .select({ id: items.id })
       .from(items)
-      .where(and(eq(items.kind, "screen"), opts.missing ? sql`${items.classification} IS NULL AND ${items.status} <> 'pending'` : sql`TRUE`));
+      .where(and(inArray(items.kind, ["screen", "video"]), opts.missing ? sql`${items.classification} IS NULL AND ${items.status} <> 'pending'` : sql`TRUE`));
     ids = rows.map((r) => r.id);
   }
   let changed = 0;

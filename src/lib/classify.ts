@@ -9,7 +9,7 @@ type Category = (typeof APP_CATEGORIES)[number];
 /** Keywords per category; each hit scores, the word list order does not matter. */
 const KEYWORDS: Array<[Category, RegExp]> = [
   ["AI", /\b(ai|a\.i\.|artificial intelligence|llm|gpt|machine learning|copilot|agents?|prompt|generative|chatbot)\b/g],
-  ["Developer Tools", /\b(api|sdk|developers?|deploy(ment)?s?|git(hub)?|ci\/cd|open[- ]source|cli|devops|infrastructure|database|serverless|observability|logs?|debug(ging)?|code(base)?)\b/g],
+  ["Developer Tools", /\b(api|sdk|developers?|software engineer(s|ing)?|coding|pull requests?|repositor(y|ies)|merge|code review|deploy(ment)?s?|git(hub)?|ci\/cd|open[- ]source|cli|devops|infrastructure|database|serverless|observability|logs?|debug(ging)?|code(base)?)\b/g],
   ["Finance", /\b(payments?|invoic(e|es|ing)|banking|bank|card(s)?|spend|expenses?|accounting|payroll|treasury|crypto(?!graph)|invest(ing|ments?)?|loans?|budget(ing)?|tax(es)?|wallet)\b/g],
   ["Crypto & Web3", /\b(crypto|web3|blockchain|nft|defi|ethereum|bitcoin|token(s)?|on-?chain|wallet)\b/g],
   ["Design", /\b(design(ers)?|prototyp(e|ing)|figma|mockups?|ui kit|illustrations?|fonts?|typography|whiteboard|canvas)\b/g],
@@ -20,7 +20,7 @@ const KEYWORDS: Array<[Category, RegExp]> = [
   ["Education", /\b(learn(ing)?|courses?|students?|teachers?|lessons?|school|classroom|tutor(ing)?|study|quiz(zes)?|language)\b/g],
   ["Health & Fitness", /\b(fitness|workouts?|health(y)?|sleep|meditation|nutrition|habits?|wellness|running|yoga|mindful(ness)?)\b/g],
   ["Medical", /\b(patients?|clinic(al)?|doctors?|telehealth|medical|healthcare|prescriptions?|therapy|care team)\b/g],
-  ["Shopping", /\b(shop(ping)?|store|cart|checkout|products?|deals?|orders?|e-?commerce|marketplace|brands?|collections?)\b/g],
+  ["Shopping", /\b(shop(ping)?|store|cart|checkout|buy|accessories|products?|deals?|orders?|e-?commerce|marketplace|brands?|collections?)\b/g],
   ["Food & Drink", /\b(food|recipes?|restaurants?|delivery|meals?|cooking|coffee|groceries|menu|dining)\b/g],
   ["Travel & Transportation", /\b(travel|trips?|flights?|hotels?|bookings?|stays?|rides?|maps?|navigation|transit|vacation)\b/g],
   ["Music & Audio", /\b(music|songs?|playlists?|podcasts?|audio|artists?|albums?|listen(ing)?)\b/g],
@@ -45,7 +45,8 @@ export function guessCategory(parts: { title?: string | null; description?: stri
   const scores = KEYWORDS.map(([cat, re]) => {
     const h = head.match(re)?.length ?? 0;
     const b = body.match(re)?.length ?? 0;
-    return { cat, score: h * 3 + b };
+    // Body words are capped so one word repeated in a demo (say "enterprise") cannot outvote the site's own pitch.
+    return { cat, score: h * 3 + Math.min(b, 8) };
   }).sort((a, b) => b.score - a.score);
   const [first, second] = scores;
   if (!first || first.score < 3) return null;

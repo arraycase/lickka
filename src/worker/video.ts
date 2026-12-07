@@ -1,0 +1,82 @@
+/**
+ * Video helpers on top of the ffmpeg command-line tool. Recordings come out of the browser as
+ * WebM (VP8); we store H.264 MP4 with the index at the front, which plays everywhere (Safari
+ * included) and starts before it has fully downloaded. Without ffmpeg, the WebM is kept as is.
+ */
+import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
+
+let available: Promise<boolean> | null = null;
+export function hasFfmpeg(): Promise<boolean> {
+  available ??= run(FFMPEG, ["-version"]).then(
+    () => true,
+    () => false,
+  );
+  return available;
+}
+
+export async function tempDir(prefix = "rec-"): Promise<string> {
+  return fs.mkdtemp(path.join(os.tmpdir(), prefix));
+}
+
+/**
+ * Re-encodes (and optionally trims) a video to MP4. `maxWidth` scales big recordings down;
+ * `crf` trades size for quality (23 is visually lossless for UI, 28 is small and still sharp).
+ */
+export async function toMp4(
+  input: string,
+  output: string,
+  opts: { start?: number; end?: number; maxWidth?: number; crf?: number; fps?: number; crop?: { x: number; y: number; w: number; h: number } } = {},
+): Promise<void> {
+  const args = ["-y", "-hide_banner", "-loglevel", "error"];
+  if (opts.start != null && opts.start > 0) args.push("-ss", opts.start.toFixed(3));
+  if (opts.end != null) args.push("-to", opts.end.toFixed(3));
+  args.push("-i", input, "-an");
+  const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+  const filters: string[] = [];
+  if (opts.crop) {
+    const c = opts.crop;
+    // Never past the frame's edges, and even sizes for H.264.
+    filters.push(`crop='min(${even(c.w)},iw)':'min(${even(c.h)},ih-${even(c.y)})':${even(c.x)}:${even(c.y)}`);
+  }
+  filters.push(`scale='min(${opts.maxWidth ?? 1920},iw)':-2:flags=lanczos`);
+  if (opts.fps) filters.push(`fps=${opts.fps}`);
+  args.push(
+    "-vf", filters.join(","),
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(opts.crf ?? 26),
+    "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+    output,
+  );
+  await run(FFMPEG, args, { maxBuffer: 1 << 20 });
+}
+
+/** One frame as PNG. */
+export async function frameAt(input: string, seconds: number): Promise<Buffer> {
+  const out = path.join(path.dirname(input), `frame-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
+  await run(FFMPEG, ["-y", "-hide_banner", "-loglevel", "error", "-ss", Math.max(0, seconds).toFixed(3), "-i", input, "-frames:v", "1", out]);
+  const buf = await fs.readFile(out);
+  await fs.rm(out, { force: true });
+  return buf;
+}
+
+/** Duration in seconds, and the frame size. */
+export async function probe(input: string): Promise<{ duration: number; width: number; height: number }> {
+  const { stdout } = await run(FFPROBE, [
+    "-v", "error", "-select_streams", "v:0",
+    "-show_entries", "stream=width,height:format=duration",
+    "-of", "json", input,
+  ]);
+  const j = JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number }>; format?: { duration?: string } };
+  return {
+    duration: Number(j.format?.duration ?? 0) || 0,
+    width: j.streams?.[0]?.width ?? 0,
+    height: j.streams?.[0]?.height ?? 0,
+  };
+}

@@ -14,13 +14,16 @@ import {
   type EnrichPayload,
   type ImportImagePayload,
   type ProcessUploadPayload,
+  type RecordWebsitePayload,
 } from "../jobs.js";
 import { getStorage } from "../storage/index.js";
 import { closeBrowser } from "./browser.js";
 import { captureWebsite } from "./capture-website.js";
 import { reclassify } from "./classify-design.js";
+import { recordWebsite } from "./record-website.js";
 import { enrichItem } from "./enrich.js";
 import { importImage } from "./import-image.js";
+import { createVideoItem, isVideoKey } from "./import-video.js";
 import { createItemFromImage, detectScale, findDuplicate } from "./pipeline.js";
 import { imageInfo } from "./image.js";
 
@@ -29,6 +32,8 @@ export async function runJob(job: Job): Promise<Record<string, unknown>> {
   switch (job.type) {
     case "capture_website":
       return { ...(await captureWebsite(job.payload as unknown as CaptureWebsitePayload, progress)) };
+    case "record_website":
+      return { ...(await recordWebsite(job.payload as unknown as RecordWebsitePayload, progress)) };
     case "import_image":
       return { ...(await importImage(job.payload as unknown as ImportImagePayload, progress)) };
     case "process_upload":
@@ -51,6 +56,17 @@ async function processUpload(p: ProcessUploadPayload) {
     const db = await getDb();
     await db.insert(flowSteps).values({ flowId: p.flowId, itemId, position: p.position ?? 0 }).onConflictDoNothing();
   };
+  if (isVideoKey(p.key)) {
+    const id = await createVideoItem(file.body, p.key.split(".").pop()!.toLowerCase(), {
+      sourceId: p.sourceId,
+      platform: p.platform,
+      fidelity: p.fidelity,
+      title: p.filename.replace(/\.[a-z0-9]+$/i, ""),
+    });
+    await storage.delete(p.key);
+    await addToFlow(id);
+    return { itemId: id };
+  }
   const dup = await findDuplicate(file.body);
   if (dup) {
     await storage.delete(p.key);

@@ -124,6 +124,13 @@ export const items = pgTable(
     designType: text("design_type"),
     /** How designType and the visual styles were decided, with scores. */
     classification: jsonb("classification").$type<Classification | null>(),
+    /**
+     * A recording: the whole video for kind "video" (a scroll-through or an uploaded clip),
+     * or, on a section, the clip of it being used (hover, tabs, carousels).
+     */
+    videoKey: text("video_key"),
+    /** Seconds. */
+    duration: real("duration"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
   },

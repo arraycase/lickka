@@ -56,7 +56,9 @@ import { queueCaptures, type CaptureRequest } from "../captures.js";
 export interface AppDeps extends McpDeps {}
 
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 400 * 1024 * 1024;
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
+const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i;
 
 export function createApp(deps: AppDeps = {}) {
   const app = new Hono();
@@ -117,6 +119,7 @@ export function createApp(deps: AppDeps = {}) {
         style: q.style,
         designType: q.design,
         needsReview: q.review === "1" || q.review === "true",
+        hasVideo: q.video === "1" || q.video === "true",
         sourceId: q.source,
         collectionId: q.collection,
         parentId: q.parent,
@@ -177,6 +180,16 @@ export function createApp(deps: AppDeps = {}) {
     return c.json({ jobId: await enqueue("enrich", { itemId: id }) });
   });
   /** Re-runs enrichment for every screen that was never tagged (e.g. after adding an API key). */
+  // (Re)record a captured web page: scroll-through video plus a clip per section.
+  app.post("/api/items/:id/record", async (c) => {
+    const id = c.req.param("id");
+    const db = await getDb();
+    const [it] = await db.select().from(items).where(eq(items.id, id));
+    if (!it || it.kind !== "screen" || it.platform !== "web" || !it.pageUrl) return c.json({ error: "Only captured web pages can be recorded" }, 400);
+    const viewport = it.tags.includes("desktop") ? "desktop" : it.tags.includes("tablet") ? "tablet" : "mobile";
+    const colorScheme = it.tags.includes("dark") ? "dark" : "light";
+    return c.json({ jobId: await enqueue("record_website", { url: it.pageUrl, colorScheme, screens: [{ screenId: id, viewport }] }) });
+  });
   app.post("/api/retag-untagged", async (c) => {
     const db = await getDb();
     const screens = await db
@@ -335,8 +348,10 @@ export function createApp(deps: AppDeps = {}) {
     const storage = getStorage();
     const jobIds: string[] = [];
     for (const [position, f] of files.entries()) {
-      if (f.size > MAX_UPLOAD_BYTES || !(f.type.startsWith("image/") || IMAGE_EXT.test(f.name))) continue;
-      const ext = (f.name.match(IMAGE_EXT)?.[1] ?? "png").toLowerCase();
+      const isVideo = f.type.startsWith("video/") || VIDEO_EXT.test(f.name);
+      if (!isVideo && !(f.type.startsWith("image/") || IMAGE_EXT.test(f.name))) continue;
+      if (f.size > (isVideo ? MAX_VIDEO_BYTES : MAX_UPLOAD_BYTES)) continue;
+      const ext = (f.name.match(isVideo ? VIDEO_EXT : IMAGE_EXT)?.[1] ?? (isVideo ? "mp4" : "png")).toLowerCase();
       const key = `uploads/${newId("itm")}.${ext}`;
       await storage.put(key, Buffer.from(await f.arrayBuffer()), f.type || contentTypeFor(key));
       jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position }));
@@ -419,9 +434,24 @@ export function createApp(deps: AppDeps = {}) {
     if (key.includes("..")) return c.text("bad key", 400);
     const file = await getStorage().get(key);
     if (!file) return c.text("not found", 404);
-    return new Response(new Uint8Array(file.body), {
-      headers: { "content-type": file.contentType, "cache-control": "public, max-age=31536000, immutable" },
-    });
+    const headers: Record<string, string> = {
+      "content-type": file.contentType,
+      "cache-control": "public, max-age=31536000, immutable",
+      "accept-ranges": "bytes",
+    };
+    // Videos are read in byte ranges (Safari will not play an MP4 without them).
+    const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("range") ?? "");
+    const size = file.body.length;
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+      return new Response(new Uint8Array(file.body.subarray(start, end + 1)), {
+        status: 206,
+        headers: { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
+      });
+    }
+    return new Response(new Uint8Array(file.body), { headers: { ...headers, "content-length": String(size) } });
   });
 
   /* ------------------------------------------------------------- MCP */

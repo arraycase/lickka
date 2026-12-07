@@ -3,7 +3,7 @@ import { getDb } from "./db/client.js";
 import { jobs, type Job } from "./db/schema.js";
 import { newId } from "./lib/ids.js";
 
-export type JobType = "capture_website" | "import_image" | "process_upload" | "enrich" | "classify";
+export type JobType = "capture_website" | "record_website" | "import_image" | "process_upload" | "enrich" | "classify";
 
 export interface CaptureWebsitePayload {
   url: string;
@@ -13,6 +13,15 @@ export interface CaptureWebsitePayload {
   extractComponents?: boolean;
   /** When this URL is one step of a flow: flow id per "viewport:scheme", and the step position. */
   flow?: { ids: Record<string, string>; position: number };
+  /** Also record a scroll-through and per-section interaction clips (default: yes). */
+  record?: boolean;
+}
+
+/** Videos of a captured page: one scroll-through per screen, and a clip per section. */
+export interface RecordWebsitePayload {
+  url: string;
+  colorScheme?: "light" | "dark";
+  screens: Array<{ screenId: string; viewport: "desktop" | "tablet" | "mobile" }>;
 }
 
 export interface ImportImagePayload {
@@ -63,7 +72,7 @@ export async function claimNext(workerId: string): Promise<Job | null> {
     UPDATE jobs SET status = 'running', started_at = now(), attempts = attempts + 1, locked_by = ${workerId}
     WHERE id = (
       SELECT id FROM jobs WHERE status = 'queued'
-      ORDER BY CASE WHEN type = 'enrich' THEN 1 ELSE 0 END, created_at
+      ORDER BY CASE type WHEN 'enrich' THEN 1 WHEN 'record_website' THEN 2 ELSE 0 END, created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED
     )
     RETURNING id`);

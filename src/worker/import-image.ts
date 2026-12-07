@@ -3,6 +3,7 @@ import { enqueue, type ImportImagePayload } from "../jobs.js";
 import { newContext } from "./browser.js";
 import { normaliseUrl } from "./capture-website.js";
 import { imageInfo } from "./image.js";
+import { createVideoItem } from "./import-video.js";
 import { createItemFromImage, detectScale, domainOf, findDuplicate, upsertSource } from "./pipeline.js";
 
 const MIN_SIDE = 300;
@@ -34,8 +35,31 @@ export async function importImage(
     let pageTitle = "";
     let candidates: Candidate[] = [];
 
-    const head = await request.get(url, { timeout: 30_000, maxRedirects: 5 }).catch(() => null);
+    const head = await request.get(url, { timeout: 120_000, maxRedirects: 5 }).catch(() => null);
     const ct = head?.headers()["content-type"] ?? "";
+    // A direct link to a video file: import it as a video reference.
+    const videoExt = ct.startsWith("video/") ? (ct.includes("webm") ? "webm" : ct.includes("quicktime") ? "mov" : "mp4") : null;
+    if (head?.ok() && videoExt) {
+      await progress("Converting video");
+      const domain = domainOf(url);
+      const sourceId = await upsertSource({
+        kind: "image",
+        name: p.name || domain,
+        url,
+        domain,
+        platform: p.platform ?? "unknown",
+        fidelity: p.fidelity ?? "inspiration",
+        matchBy: "url",
+      });
+      const id = await createVideoItem(await head.body(), videoExt, {
+        sourceId,
+        platform: p.platform ?? "unknown",
+        fidelity: p.fidelity ?? "inspiration",
+        title: decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "").replace(/\.[a-z0-9]+$/i, "") || domain,
+        pageUrl: url,
+      });
+      return { sourceId, created: [id], duplicates };
+    }
     if (head?.ok() && ct.startsWith("image/")) {
       candidates = [{ url, width: 0, height: 0, alt: "", rendered: 0 }];
     } else {

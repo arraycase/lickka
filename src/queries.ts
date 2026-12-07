@@ -15,10 +15,11 @@ import { getStorage } from "./storage/index.js";
 
 /* ------------------------------------------------------------------ DTOs */
 
-export type ItemDto = Omit<Item, "embedding" | "searchText" | "imageKey" | "previewKey" | "thumbKey"> & {
+export type ItemDto = Omit<Item, "embedding" | "searchText" | "imageKey" | "previewKey" | "thumbKey" | "videoKey"> & {
   imageUrl: string | null;
   previewUrl: string | null;
   thumbUrl: string | null;
+  videoUrl: string | null;
   hasEmbedding: boolean;
   sourceName?: string;
   sourceUrl?: string | null;
@@ -29,9 +30,10 @@ type SourceRef = { name: string; url: string | null; iconKey?: string | null };
 
 export function itemToDto(item: Item, source?: SourceRef | null): ItemDto {
   const storage = getStorage();
-  const { embedding, searchText, imageKey, previewKey, thumbKey, ...rest } = item;
+  const { embedding, searchText, imageKey, previewKey, thumbKey, videoKey, ...rest } = item;
   return {
     ...rest,
+    videoUrl: videoKey ? storage.url(videoKey) : null,
     imageUrl: imageKey ? storage.url(imageKey) : null,
     previewUrl: previewKey ? storage.url(previewKey) : imageKey ? storage.url(imageKey) : null,
     thumbUrl: thumbKey ? storage.url(thumbKey) : previewKey ? storage.url(previewKey) : null,
@@ -60,6 +62,8 @@ export interface SearchParams {
   designType?: string | string[];
   /** Only items the classifier was unsure about. */
   needsReview?: boolean;
+  /** Only items with a recording (videos, and sections with an interaction clip). */
+  hasVideo?: boolean;
   sourceId?: string;
   collectionId?: string;
   parentId?: string;
@@ -110,6 +114,7 @@ export async function searchItems(p: SearchParams) {
   const designTypes = list(p.designType);
   if (designTypes.length) where.push(inArray(items.designType, designTypes));
   if (p.needsReview) where.push(sql`(${items.classification}->>'needsReview')::boolean = true`);
+  if (p.hasVideo) where.push(sql`${items.videoKey} IS NOT NULL`);
   if (p.sourceId) where.push(eq(items.sourceId, p.sourceId));
   if (p.parentId) where.push(eq(items.parentId, p.parentId));
   if (p.status) where.push(eq(items.status, p.status));
@@ -251,6 +256,7 @@ export async function getItem(id: string) {
     parent: parent ? itemToDto(parent) : null,
     sections: children.filter((c) => c.kind === "section").map((c) => itemToDto(c)),
     components: children.filter((c) => c.kind === "component").map((c) => itemToDto(c)),
+    videos: children.filter((c) => c.kind === "video").map((c) => itemToDto(c)),
     collections: inCollections,
     canonicalId: canonical,
     appearsOn,
@@ -300,7 +306,7 @@ export async function deleteItem(id: string) {
     .from(items)
     .where(sql`${items.id} = ${id} OR ${items.parentId} = ${id}`);
   for (const it of doomed)
-    for (const key of [it.imageKey, it.previewKey, it.thumbKey, agentImageKey(it.id)])
+    for (const key of [it.imageKey, it.previewKey, it.thumbKey, it.videoKey, agentImageKey(it.id)])
       if (key) await storage.delete(key).catch(() => {});
   await db.delete(items).where(sql`${items.id} = ${id} OR ${items.parentId} = ${id}`);
 }
@@ -369,7 +375,7 @@ export async function deleteSource(id: string) {
   const storage = getStorage();
   const doomed = await db.select().from(items).where(eq(items.sourceId, id));
   for (const it of doomed)
-    for (const key of [it.imageKey, it.previewKey, it.thumbKey, agentImageKey(it.id)])
+    for (const key of [it.imageKey, it.previewKey, it.thumbKey, it.videoKey, agentImageKey(it.id)])
       if (key) await storage.delete(key).catch(() => {});
   await db.delete(sources).where(eq(sources.id, id));
 }

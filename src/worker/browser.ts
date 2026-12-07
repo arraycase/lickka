@@ -78,10 +78,13 @@ export async function newContext(
   vp: ViewportName,
   colorScheme: "light" | "dark" = "light",
   forUrl?: string,
+  /** Record a video of every page into this folder, at this size; keep the site's own motion. */
+  record?: { dir: string; size: { width: number; height: number } },
 ): Promise<BrowserContext> {
   const browser = await getBrowser();
   const v = VIEWPORTS[vp];
   const ctx = await browser.newContext({
+    ...(record ? { recordVideo: record } : {}),
     storageState: forUrl ? authStatePath(forUrl) : undefined,
     viewport: v.viewport,
     deviceScaleFactor: v.deviceScaleFactor,
@@ -89,7 +92,8 @@ export async function newContext(
     hasTouch: v.hasTouch,
     userAgent: v.userAgent ?? DESKTOP_UA,
     colorScheme,
-    reducedMotion: "reduce",
+    // Screenshots want the page still; recordings want it as people see it.
+    reducedMotion: record ? "no-preference" : "reduce",
     locale: "en-US",
     ignoreHTTPSErrors: true,
   });

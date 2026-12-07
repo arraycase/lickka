@@ -12,7 +12,7 @@ export type Platform = (typeof PLATFORMS)[number];
 export const FIDELITIES = ["real-device", "design-file", "inspiration"] as const;
 export type Fidelity = (typeof FIDELITIES)[number];
 
-export const ITEM_KINDS = ["screen", "section", "component"] as const;
+export const ITEM_KINDS = ["screen", "section", "component", "video"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 export const SOURCE_KINDS = ["website", "image", "upload", "app", "figma"] as const;
