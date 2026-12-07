@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { config } from "../config.js";
 import { enqueue, getJob, listJobs, retryJob } from "../jobs.js";
+import { correctDesign, type Correction } from "../design-labels.js";
 import { newId } from "../lib/ids.js";
 import {
   addToCollection,
@@ -97,6 +98,8 @@ export function createApp(deps: AppDeps = {}) {
       sectionTypes: taxonomy.SECTION_TYPES,
       componentTypes: taxonomy.COMPONENT_TYPES,
       styleTags: taxonomy.STYLE_TAGS,
+      designTypes: taxonomy.DESIGN_TYPE_DEFS.map((d) => ({ slug: d.slug, label: d.label })),
+      visualStyles: taxonomy.VISUAL_STYLE_DEFS.map((d) => d.slug),
     }),
   );
 
@@ -112,6 +115,8 @@ export function createApp(deps: AppDeps = {}) {
         fidelity: q.fidelity,
         type: q.type,
         style: q.style,
+        designType: q.design,
+        needsReview: q.review === "1" || q.review === "true",
         sourceId: q.source,
         collectionId: q.collection,
         parentId: q.parent,
@@ -144,6 +149,22 @@ export function createApp(deps: AppDeps = {}) {
     for (const k of ["title", "description", "tags", "type", "fidelity", "platform"]) if (k in body) patch[k] = body[k];
     await updateItem(c.req.param("id"), patch);
     return c.json({ ok: true });
+  });
+  /** A person's design type / style label. It is kept and teaches the classifier. */
+  app.put("/api/items/:id/design", async (c) => {
+    const body = (await c.req.json()) as Correction;
+    try {
+      return c.json(await correctDesign(c.req.param("id"), body));
+    } catch (e) {
+      const msg = (e as Error).message;
+      return c.json({ error: msg }, msg === "not found" ? 404 : 400);
+    }
+  });
+  /** Re-run the classifier over the library (labels people set are kept). */
+  app.post("/api/classify", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const jobId = await enqueue("classify", body.itemId ? { near: body.itemId } : { all: true });
+    return c.json({ jobId });
   });
   app.delete("/api/items/:id", async (c) => {
     await deleteItem(c.req.param("id"));

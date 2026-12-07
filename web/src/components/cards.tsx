@@ -19,6 +19,8 @@ type Frameable = { width: number | null; height: number | null; platform?: strin
 /** How a screen is framed in grids: device-shaped crop from the top, or its own shape if wider. */
 export function frameOf(i: Frameable): { aspect: number; device: "phone" | "tablet" | "desktop" | "free" } {
   const natural = i.width && i.height ? i.width / i.height : PHONE;
+  // Images from anywhere (uploads, Dribbble, Pinterest) keep their own shape, within limits.
+  if (i.platform === "unknown") return { aspect: Math.min(1.8, Math.max(0.6, natural)), device: "free" };
   const tags = i.tags ?? [];
   const device: "phone" | "tablet" | "desktop" =
     tags.includes("desktop") || (i.platform === "web" && !tags.includes("mobile-web") && !tags.includes("tablet") && natural > 0.9)
@@ -67,6 +69,10 @@ export function ScreenCard({
   const modal = useModal();
   const { aspect, device } = frameOf(item);
   const tags = (item.patterns?.length ? item.patterns : item.type ? [item.type] : []).slice(0, 2);
+  // The design type is worth showing when it is not obvious from where the item lives.
+  const obvious = (item.platform === "web" && item.designType === "website") || ((item.platform === "ios" || item.platform === "android") && item.designType === "app-screen");
+  const designTag = item.designType && !obvious ? item.designType : null;
+  const unsure = item.classification?.needsReview;
   return (
     <div className="group min-w-0">
       <div
@@ -108,8 +114,14 @@ export function ScreenCard({
       {(showTags || showApp || caption) && (
         <div className="mt-2.5 space-y-2 px-0.5">
           {caption}
-          {showTags && tags.length > 0 && (
-            <div className="flex flex-wrap gap-1">
+          {showTags && (tags.length > 0 || designTag) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {designTag && (
+                <span className="inline-flex h-6 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs font-medium text-white">
+                  {unsure && <span title="Unsure: confirm or correct it" className="mr-1.5 h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  {label(designTag)}
+                </span>
+              )}
               {tags.map((t) => (
                 <Tag key={t}>{label(t)}</Tag>
               ))}

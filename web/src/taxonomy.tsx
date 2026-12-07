@@ -12,6 +12,8 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
       .then((t) => {
         for (const g of [...t.screenPatterns, ...t.uiElements, ...t.flowTypes])
           for (const i of g.items) if (!labels.has(i.slug)) labels.set(i.slug, i.label);
+        for (const d of t.designTypes ?? []) labels.set(d.slug, d.label);
+        labels.set("3d", "3D");
         setTax(t);
       })
       .catch(() => {})

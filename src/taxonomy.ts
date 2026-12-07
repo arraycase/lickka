@@ -383,7 +383,65 @@ export const STYLE_TAGS = [
   "airy",
   "native-ios",
   "material",
+  "flat",
+  "skeuomorphic",
 ] as const;
+
+/* ------------------------------------------------------------ Design type */
+
+/**
+ * What an image is, independent of where it came from. Each type has CLIP prompts: the
+ * image is compared with them and the closest type wins (see src/lib/visual-classifier.ts).
+ */
+export const DESIGN_TYPE_DEFS = [
+  { slug: "app-screen", label: "App Screen", prompts: ["a screenshot of a mobile app user interface", "an iPhone app screen UI design", "a mobile phone app UI with a tab bar and buttons"] },
+  { slug: "website", label: "Website", prompts: ["a screenshot of a website landing page", "a marketing website homepage with a navigation bar and hero section", "a full web page design"] },
+  { slug: "dashboard", label: "Dashboard & Web App", prompts: ["a dashboard web app interface with charts and tables", "a SaaS admin panel UI with a sidebar menu and data", "an analytics dashboard screenshot"] },
+  { slug: "ui-kit", label: "UI Kit & Components", prompts: ["a UI kit sheet with rows of buttons, input fields, toggles and checkboxes", "a design system documentation page showing component variants", "a sticker sheet of many separate user interface components"] },
+  { slug: "icon-set", label: "Icon Set", prompts: ["a set of icons arranged on a grid", "an icon pack with many small line icons", "a collection of app icons"] },
+  { slug: "illustration", label: "Illustration", prompts: ["a digital illustration", "a flat vector illustration of a scene with characters", "a hand drawn illustration artwork"] },
+  { slug: "3d-render", label: "3D Render", prompts: ["a 3D render", "a 3D rendered object with soft studio lighting", "a glossy 3D model scene"] },
+  { slug: "branding", label: "Logo & Branding", prompts: ["a logo design", "a brand identity presentation with a logo, colors and typography", "a minimal logo mark on a plain background"] },
+  { slug: "poster", label: "Poster & Graphic", prompts: ["a graphic design poster", "a social media graphic with bold typography", "a printed poster layout with large type"] },
+  { slug: "photo", label: "Photo", prompts: ["a photograph", "a photo of people or a place", "a product photo"] },
+  { slug: "typography", label: "Typography", prompts: ["a typography specimen showing a typeface", "a type specimen with the alphabet in one font", "lettering and type design"] },
+  { slug: "wireframe", label: "Wireframe", prompts: ["a low fidelity wireframe made of grey boxes", "a UX wireframe with placeholder boxes and lines", "a black and white wireframe sketch of an interface"] },
+] as const;
+export type DesignType = (typeof DESIGN_TYPE_DEFS)[number]["slug"];
+export const DESIGN_TYPES = DESIGN_TYPE_DEFS.map((d) => d.slug) as [DesignType, ...DesignType[]];
+
+/**
+ * Styles CLIP decides from the pixels. Colour styles (dark, light, colorful, monochrome,
+ * gradient, photographic) are measured from the image instead.
+ */
+export const VISUAL_STYLE_DEFS: Array<{ slug: (typeof STYLE_TAGS)[number]; prompts: string[] }> = [
+  { slug: "minimal", prompts: ["a minimalist design with lots of empty white space and very few elements", "an extremely simple, sparse and quiet layout"] },
+  { slug: "bold", prompts: ["huge heavy bold typography filling the space", "a loud high-contrast design with oversized headlines"] },
+  { slug: "playful", prompts: ["a playful cartoonish design with bouncy rounded shapes and bright colors", "a fun whimsical colorful design"] },
+  { slug: "elegant", prompts: ["an elegant luxury design with thin refined serif typography and muted colors", "a sophisticated premium fashion aesthetic"] },
+  { slug: "corporate", prompts: ["a conservative corporate business design in blue and grey", "a conventional enterprise look"] },
+  { slug: "editorial", prompts: ["a magazine editorial layout with large serif headlines and columns of text", "a newspaper style page"] },
+  { slug: "brutalist", prompts: ["brutalism: thick black borders, raw monospace text and harsh yellow blocks", "an anti-design layout with crude clashing blocks"] },
+  { slug: "glassmorphism", prompts: ["frosted translucent glass panels floating over a blurred colorful gradient background", "glassmorphism with semi-transparent blurred cards"] },
+  { slug: "neumorphism", prompts: ["neumorphism: soft extruded embossed shapes with inner and outer shadows on a light grey surface", "soft plastic embossed buttons"] },
+  { slug: "flat", prompts: ["flat design: solid flat colors with no shadows, gradients or depth", "simple flat vector shapes in solid colors"] },
+  { slug: "skeuomorphic", prompts: ["skeuomorphism imitating real materials like leather, wood, paper and brushed metal", "realistic photographic textures and knobs"] },
+  { slug: "illustrated", prompts: ["a design decorated with custom drawn illustrations of people and scenes", "hand drawn illustration artwork as decoration"] },
+  { slug: "3d", prompts: ["glossy 3D rendered objects with realistic lighting", "three dimensional rendered shapes"] },
+  { slug: "retro", prompts: ["a retro vintage 70s, 80s or 90s aesthetic", "old-fashioned nostalgic graphic style"] },
+  { slug: "futuristic", prompts: ["a futuristic sci-fi look with neon glow on a black background", "a cyberpunk high tech aesthetic"] },
+  { slug: "pastel", prompts: ["soft pastel colors like baby pink, mint and lavender", "a gentle washed-out pastel palette"] },
+];
+
+/**
+ * "Nothing special" anchor for styles: a style is only given when the image matches it
+ * better than these descriptions of an ordinary design.
+ */
+export const PLAIN_STYLE_PROMPTS = [
+  "an ordinary clean modern design",
+  "a standard typical layout with nothing unusual about its style",
+  "a generic professional design",
+];
 
 /* ------------------------------------------------------------ Labels */
 

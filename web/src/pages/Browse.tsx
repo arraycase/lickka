@@ -10,7 +10,7 @@ import { label, useTaxonomy } from "../taxonomy";
 
 export type BrowseTab = "apps" | "screens" | "sections" | "ui-elements" | "flows";
 const TABS: BrowseTab[] = ["apps", "screens", "sections", "ui-elements", "flows"];
-const FILTER_KEYS: FilterKey[] = ["category", "pattern", "element", "type", "flow"];
+const FILTER_KEYS: FilterKey[] = ["category", "design", "pattern", "element", "style", "type", "flow"];
 
 export const openAdd = () => window.dispatchEvent(new Event("open-add"));
 
@@ -31,6 +31,7 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
     FILTER_KEYS.map((k) => [k, (sp.get(k) ?? "").split(",").filter(Boolean)]).filter(([, v]) => v.length),
   );
   const q = sp.get("q") ?? "";
+  const review = sp.get("review") === "1";
   const sort = sp.get("sort") ?? "latest";
   const device = section === "sites" ? (sp.get("device") ?? "desktop") : null;
 
@@ -66,7 +67,7 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
     tab === "apps"
       ? `/api/apps${qs({ platform, category: join("category"), q, sort: sort === "quality" ? "latest" : sort })}`
       : tab === "screens"
-        ? `/api/items${qs({ kind: "screen", platform, pattern: join("pattern"), element: join("element"), category: join("category"), q, tag: deviceTag, sort })}`
+        ? `/api/items${qs({ kind: "screen", platform, design: join("design"), pattern: join("pattern"), element: join("element"), style: join("style"), review: review ? "1" : undefined, category: join("category"), q, tag: deviceTag, sort })}`
         : tab === "sections"
           ? `/api/items${qs({ kind: "section", platform, type: join("type"), category: join("category"), q, tag: deviceTag, sort })}`
           : tab === "ui-elements"
@@ -141,6 +142,20 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
                 }
               />
             )}
+            {tab === "screens" && (facets?.review["needs-review"] ?? 0) > 0 && (
+              <button
+                onClick={() => setParam({ review: review ? null : "1" })}
+                title="Images the classifier was unsure about. Confirm or correct them to teach it."
+                className={cx(
+                  "inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium",
+                  review ? "btn-ink text-white" : "glass text-ink-2 hover:text-ink",
+                )}
+              >
+                <span className={cx("h-2 w-2 rounded-full", review ? "bg-amber-300" : "bg-amber-500")} />
+                To review
+                <span className={cx("tabular-nums", review ? "text-white/70" : "text-muted")}>{facets!.review["needs-review"]}</span>
+              </button>
+            )}
             <button
               onClick={() => setFilterOpen(true)}
               className={cx(
@@ -157,9 +172,10 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
       </div>
 
       {/* ------------------------------------------------------ active filters */}
-      {(activeCount > 0 || q) && (
+      {(activeCount > 0 || q || review) && (
         <div className="flex flex-wrap items-center gap-2 pt-5">
           {q && <Chip onRemove={() => setParam({ q: null })}>“{q}”</Chip>}
+          {review && <Chip onRemove={() => setParam({ review: null })}>Needs review</Chip>}
           {FILTER_KEYS.flatMap((k) =>
             (filters[k] ?? []).map((v) => (
               <Chip

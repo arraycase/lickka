@@ -423,7 +423,14 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
     UNION ALL
     SELECT 'platform', i.platform, count(*)::int FROM items i WHERE i.kind = 'screen' GROUP BY i.platform
     UNION ALL
-    SELECT 'style', v, count(*)::int FROM items i, unnest(i.style_tags) v WHERE ${itemCond} GROUP BY v`);
+    SELECT 'style', v, count(*)::int FROM items i, unnest(i.style_tags) v
+      WHERE i.kind = 'screen' AND ${itemCond} GROUP BY v
+    UNION ALL
+    SELECT 'design', i.design_type, count(*)::int FROM items i
+      WHERE i.kind = 'screen' AND i.design_type IS NOT NULL AND ${itemCond} GROUP BY i.design_type
+    UNION ALL
+    SELECT 'review', 'needs-review', count(*)::int FROM items i
+      WHERE i.kind = 'screen' AND (i.classification->>'needsReview')::boolean = true AND ${itemCond}`);
   const out: Record<string, Record<string, number>> = {
     pattern: {},
     element: {},
@@ -432,6 +439,8 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
     category: {},
     platform: {},
     style: {},
+    design: {},
+    review: {},
   };
   for (const r of rowsOf(res)) if (r.value) out[r.facet][r.value] = Number(r.n);
   return out;

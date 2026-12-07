@@ -10,6 +10,7 @@ import {
   recoverStaleJobs,
   setProgress,
   type CaptureWebsitePayload,
+  type ClassifyPayload,
   type EnrichPayload,
   type ImportImagePayload,
   type ProcessUploadPayload,
@@ -17,6 +18,7 @@ import {
 import { getStorage } from "../storage/index.js";
 import { closeBrowser } from "./browser.js";
 import { captureWebsite } from "./capture-website.js";
+import { reclassify } from "./classify-design.js";
 import { enrichItem } from "./enrich.js";
 import { importImage } from "./import-image.js";
 import { createItemFromImage, detectScale, findDuplicate } from "./pipeline.js";
@@ -33,6 +35,8 @@ export async function runJob(job: Job): Promise<Record<string, unknown>> {
       return processUpload(job.payload as unknown as ProcessUploadPayload);
     case "enrich":
       return { ...(await enrichItem((job.payload as unknown as EnrichPayload).itemId, progress)) };
+    case "classify":
+      return { ...(await reclassify(job.payload as unknown as ClassifyPayload)) };
     default:
       throw new Error(`Unknown job type ${job.type}`);
   }

@@ -34,6 +34,9 @@ export interface Item {
   error: string | null;
   pageUrl: string | null;
   duplicateOf?: string | null;
+  /** What the image is: app-screen, website, illustration… */
+  designType?: string | null;
+  classification?: Classification | null;
   position: number;
   createdAt: string;
   imageUrl: string | null;
@@ -201,6 +204,17 @@ export interface Group {
   items: Entry[];
 }
 
+export interface Classification {
+  from: "clip" | "rules" | "claude" | "user";
+  stylesFrom: "clip" | "claude" | "user";
+  scores: Array<{ value: string; score: number }>;
+  styles: Array<{ value: string; score: number }>;
+  measured: string[];
+  needsReview: boolean;
+  examples: number;
+  at: string;
+}
+
 export interface Taxonomy {
   platforms: string[];
   fidelities: string[];
@@ -212,9 +226,14 @@ export interface Taxonomy {
   sectionTypes: string[];
   componentTypes: string[];
   styleTags: string[];
+  designTypes: Array<{ slug: string; label: string }>;
+  visualStyles: string[];
 }
 
-export type Facets = Record<"pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style", Record<string, number>>;
+export type Facets = Record<
+  "pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style" | "design" | "review",
+  Record<string, number>
+>;
 
 export interface Suggestions {
   apps: Array<{ id: string; name: string; platform: string; category: string | null; iconUrl: string | null }>;

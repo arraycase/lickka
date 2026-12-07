@@ -18,6 +18,7 @@ import {
   RefreshIcon,
   TrashIcon,
 } from "./icons";
+import { DesignPanel } from "./DesignPanel";
 import { SaveMenu } from "./SaveMenu";
 import { AppIcon, CodeBlock, IconButton, Menu, MenuItem, Segmented, Swatches, Tag, cx, fidelityLabel, toast } from "./ui";
 
@@ -321,6 +322,8 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
             </div>
           )}
           {item.description && <p className="text-[13px] leading-relaxed text-ink-2">{item.description}</p>}
+
+          {isScreen && <DesignPanel item={item} onChange={refresh} />}
 
           {isScreen && item.patterns.length > 0 && (
             <Field title="Screen patterns">

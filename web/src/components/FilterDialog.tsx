@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { type Facets, type Group } from "../api";
-import { useTaxonomy } from "../taxonomy";
+import { label, useTaxonomy } from "../taxonomy";
 import { CheckIcon, SearchIcon } from "./icons";
 import { Button, Dialog, cx } from "./ui";
 
-export type FilterKey = "category" | "pattern" | "element" | "type" | "flow";
+export type FilterKey = "category" | "pattern" | "element" | "type" | "flow" | "design" | "style";
 export type Filters = Partial<Record<FilterKey, string[]>>;
 
 const SECTIONS: Record<string, Array<{ key: FilterKey; title: string }>> = {
   apps: [{ key: "category", title: "Categories" }],
   screens: [
+    { key: "design", title: "Type" },
     { key: "pattern", title: "Screens" },
     { key: "element", title: "UI Elements" },
+    { key: "style", title: "Style" },
     { key: "category", title: "Categories" },
   ],
   sections: [
@@ -63,6 +65,12 @@ export function FilterDialog({
     if (active === "category") return [{ group: "Categories", items: tax.categories.map((c) => ({ slug: c, label: c })) }];
     if (active === "pattern") return tax.screenPatterns;
     if (active === "flow") return tax.flowTypes;
+    if (active === "design") return [{ group: "What it is", items: tax.designTypes }];
+    if (active === "style")
+      return [
+        { group: "Visual style", items: tax.visualStyles.map((s) => ({ slug: s, label: label(s) })) },
+        { group: "Colour", items: ["light", "dark", "colorful", "monochrome", "gradient", "pastel"].map((s) => ({ slug: s, label: label(s) })) },
+      ];
     // Page sections have their own tab; UI Elements lists components only.
     return tab === "sections"
       ? tax.uiElements.filter((g) => g.group === "Page Sections")
@@ -77,6 +85,10 @@ export function FilterDialog({
           ? facets.pattern
           : active === "element"
             ? facets.element
+            : active === "design"
+              ? facets.design
+              : active === "style"
+                ? facets.style
             : active === "type"
               ? facets.ui
               : facets.flow)) ||

@@ -25,6 +25,7 @@ import {
   PLATFORMS,
   SCREEN_PATTERNS,
   STYLE_TAGS,
+  DESIGN_TYPES,
   UI_ELEMENTS,
   labelOf,
 } from "../taxonomy.js";
@@ -52,6 +53,9 @@ function brief(i: ItemDto & { similarity?: number }) {
       ? (({ layout, columns, background, theme, align }) => ({ layout, columns, background, theme, align }))(
           (i.tokens as { section: Record<string, unknown> }).section,
         )
+      : {}),
+    ...(i.kind === "screen" && i.designType
+      ? { design_type: i.designType, design_type_confidence: i.classification?.scores[0]?.score ?? null, labelled_by: i.classification?.from }
       : {}),
     colors: i.colors.slice(0, 5).map((c) => c.hex),
     style: i.styleTags,
@@ -195,7 +199,14 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
           .optional()
           .describe("Primary type: a screen pattern for screens, a UI element / page section for components and sections"),
         category: z.enum(APP_CATEGORIES).optional().describe("App category"),
-        style: z.enum(STYLE_TAGS).optional(),
+        style: z
+          .array(z.enum(STYLE_TAGS))
+          .optional()
+          .describe("Visual styles (any of), e.g. ['glassmorphism'] or ['minimal','editorial']"),
+        design_type: z
+          .array(z.enum(DESIGN_TYPES))
+          .optional()
+          .describe("What the image is (any of): app-screen, website, dashboard, ui-kit, icon-set, illustration, 3d-render, branding, poster, photo, typography, wireframe"),
         source_id: z.string().optional(),
         collection_id: z.string().optional(),
         project: PROJECT_ARG,
@@ -216,6 +227,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
         element: a.element,
         category: a.category,
         style: a.style,
+        designType: a.design_type,
         sourceId: a.source_id,
         collectionId: a.collection_id,
         projectId: scope.id,
@@ -557,7 +569,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
     "library_overview",
     {
       title: "Library overview",
-      description: "Counts and the filter values in use: screen patterns, UI elements, flow types, app categories, platforms, styles.",
+      description: "Counts and the filter values in use: screen patterns, UI elements, flow types, app categories, platforms, styles, design types.",
       inputSchema: { platform: z.enum(PLATFORMS).optional(), project: PROJECT_ARG },
     },
     async ({ platform, project }) => {
@@ -577,6 +589,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
             app_categories: f.category,
             platforms: f.platform,
             styles: f.style,
+            design_types: f.design,
           }),
         ],
       };

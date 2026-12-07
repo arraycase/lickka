@@ -54,7 +54,12 @@ export interface SearchParams {
   platform?: string | string[];
   fidelity?: string | string[];
   type?: string | string[];
-  style?: string;
+  /** Visual style tags (any of). */
+  style?: string | string[];
+  /** What the image is: app-screen, website, illustration… (any of). */
+  designType?: string | string[];
+  /** Only items the classifier was unsure about. */
+  needsReview?: boolean;
   sourceId?: string;
   collectionId?: string;
   parentId?: string;
@@ -87,7 +92,7 @@ const list = (v?: string | string[]) =>
 /** Postgres text[] literal parameter. */
 export const pgArray = (v: string[]) => sql`${"{" + v.map((x) => `"${x.replace(/(["\\])/g, "\\$1")}"`).join(",") + "}"}::text[]`;
 
-const vectorLiteral = (v: number[]) => `[${v.map((n) => Number(n.toFixed(6))).join(",")}]`;
+export const vectorLiteral = (v: number[]) => `[${v.map((n) => Number(n.toFixed(6))).join(",")}]`;
 
 export async function searchItems(p: SearchParams) {
   const db = await getDb();
@@ -100,7 +105,11 @@ export async function searchItems(p: SearchParams) {
   if (fids.length) where.push(inArray(items.fidelity, fids));
   const types = list(p.type);
   if (types.length) where.push(inArray(items.type, types));
-  if (p.style) where.push(sql`${p.style} = ANY(${items.styleTags})`);
+  const styles = list(p.style);
+  if (styles.length) where.push(sql`${items.styleTags} && ${pgArray(styles)}`);
+  const designTypes = list(p.designType);
+  if (designTypes.length) where.push(inArray(items.designType, designTypes));
+  if (p.needsReview) where.push(sql`(${items.classification}->>'needsReview')::boolean = true`);
   if (p.sourceId) where.push(eq(items.sourceId, p.sourceId));
   if (p.parentId) where.push(eq(items.parentId, p.parentId));
   if (p.status) where.push(eq(items.status, p.status));
@@ -301,7 +310,7 @@ export async function refreshSearchText(id: string) {
   const db = await getDb();
   await db.execute(sql`
     UPDATE items i SET search_text = concat_ws(' ',
-      i.title, i.type, replace(i.type, '-', ' '), i.kind, i.platform, i.fidelity, i.description,
+      i.title, i.type, replace(i.type, '-', ' '), replace(i.design_type, '-', ' '), i.kind, i.platform, i.fidelity, i.description,
       i.tokens->'section'->>'subheading', i.tokens->'section'->>'layout',
       array_to_string(i.tags, ' '), array_to_string(i.patterns, ' '),
       array_to_string(i.elements, ' '), array_to_string(i.style_tags, ' '),

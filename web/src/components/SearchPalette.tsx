@@ -8,7 +8,13 @@ import { AppIcon, Dialog, cx } from "./ui";
 
 type Base = { base: string; platform: string };
 const baseFor = (platform: string | null | undefined): Base =>
-  platform === "web" ? { base: "/sites", platform: "web" } : platform === "android" ? { base: "/apps/android", platform: "android" } : { base: "/apps/ios", platform: "ios" };
+  platform === "web"
+    ? { base: "/sites", platform: "web" }
+    : platform === "android"
+      ? { base: "/apps/android", platform: "android" }
+      : platform === "unknown"
+        ? { base: "/apps/other", platform: "unknown" }
+        : { base: "/apps/ios", platform: "ios" };
 let viewing: string | null = null;
 
 /** Detail pages (app, flow) say which platform they show, so the header and search follow it. */
@@ -29,12 +35,21 @@ export function useBrowseBase(): Base {
     window.addEventListener("viewing-platform", on);
     return () => window.removeEventListener("viewing-platform", on);
   }, []);
-  const browsing = pathname.startsWith("/sites") ? "web" : pathname.startsWith("/apps/android") ? "android" : pathname.startsWith("/apps") ? "ios" : null;
+  const browsing = pathname.startsWith("/sites")
+    ? "web"
+    : pathname.startsWith("/apps/android")
+      ? "android"
+      : pathname.startsWith("/apps/other")
+        ? "unknown"
+        : pathname.startsWith("/apps")
+          ? "ios"
+          : null;
   useEffect(() => {
     if (browsing) sessionStorage.setItem("browse-platform", browsing);
   }, [browsing]);
   if (pathname.startsWith("/sites")) return baseFor("web");
   if (pathname.startsWith("/apps/android")) return baseFor("android");
+  if (pathname.startsWith("/apps/other")) return baseFor("unknown");
   if (pathname.startsWith("/apps")) return baseFor("ios");
   if (pathname.startsWith("/app/") || pathname.startsWith("/flow/")) return baseFor(viewing);
   return baseFor(sessionStorage.getItem("browse-platform"));

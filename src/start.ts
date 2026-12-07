@@ -9,7 +9,10 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { config } from "./config.js";
-import { migrate } from "./db/client.js";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { getDb, migrate } from "./db/client.js";
+import { items } from "./db/schema.js";
+import { enqueue } from "./jobs.js";
 import { createApp } from "./server/app.js";
 import { tryEmbedText } from "./worker/embed.js";
 import { claudeEnabled } from "./worker/enrich.js";
@@ -39,6 +42,8 @@ async function main() {
 
   if (config.worker.embedded) {
     const stop = startWorker();
+    // Classify screens saved before the classifier existed (cheap no-op when there are none).
+    void backfillClassification();
     const shutdown = async () => {
       await stop();
       process.exit(0);
@@ -52,3 +57,16 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+async function backfillClassification() {
+  try {
+    const db = await getDb();
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(items)
+      .where(and(eq(items.kind, "screen"), isNull(items.classification), ne(items.status, "pending")));
+    if (row && row.n > 0) await enqueue("classify", { missing: true });
+  } catch (e) {
+    console.warn("[classify] backfill not queued:", (e as Error).message);
+  }
+}

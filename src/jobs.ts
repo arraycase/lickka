@@ -3,7 +3,7 @@ import { getDb } from "./db/client.js";
 import { jobs, type Job } from "./db/schema.js";
 import { newId } from "./lib/ids.js";
 
-export type JobType = "capture_website" | "import_image" | "process_upload" | "enrich";
+export type JobType = "capture_website" | "import_image" | "process_upload" | "enrich" | "classify";
 
 export interface CaptureWebsitePayload {
   url: string;
@@ -37,6 +37,14 @@ export interface ProcessUploadPayload {
 
 export interface EnrichPayload {
   itemId: string;
+}
+
+/** Re-run the design classifier around one item, or over the whole library. */
+export interface ClassifyPayload {
+  near?: string;
+  all?: boolean;
+  /** Only screens never classified (items from before the classifier existed). */
+  missing?: boolean;
 }
 
 const MAX_ATTEMPTS = 3;

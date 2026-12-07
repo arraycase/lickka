@@ -10,6 +10,7 @@ import { refreshSearchText } from "../queries.js";
 import { getStorage } from "../storage/index.js";
 import {
   APP_CATEGORIES,
+  DESIGN_TYPES,
   COMPONENT_TYPES,
   PLATFORMS,
   SCREEN_PATTERNS,
@@ -17,6 +18,7 @@ import {
   STYLE_TAGS,
   UI_ELEMENTS,
 } from "../taxonomy.js";
+import { classifyDesign } from "./classify-design.js";
 import { embedImage, embeddingsEnabled } from "./embed.js";
 import { crop, forClaude, imageInfo } from "./image.js";
 import { createItemFromImage } from "./pipeline.js";
@@ -26,6 +28,9 @@ import { createItemFromImage } from "./pipeline.js";
 const ScreenSchema = z.object({
   is_ui: z.boolean().describe("true if this is a UI design/screenshot; false for photos, illustrations or unrelated images"),
   platform: z.enum(PLATFORMS),
+  design_type: z
+    .enum(DESIGN_TYPES)
+    .describe("What the image is: an app screen, a website, a dashboard, a UI kit sheet, an illustration, a photo…"),
   type: z.enum(SCREEN_PATTERNS).describe("The single screen pattern that best describes this screen"),
   title: z.string().describe("Short descriptive title, e.g. 'Fintech onboarding – connect bank'"),
   description: z
@@ -193,6 +198,14 @@ export async function enrichItem(itemId: string, progress: (m: string) => Promis
     }
   }
 
+  // What the image is and its visual style (free, local CLIP; keeps labels people set).
+  await progress("Classifying design type and style");
+  try {
+    await classifyDesign(itemId);
+  } catch (e) {
+    console.warn("[classify] failed for", itemId, (e as Error).message);
+  }
+
   for (const id of [itemId, ...children.map((c) => c.id)]) await refreshSearchText(id);
   return { tagged, usage };
 }
@@ -301,6 +314,22 @@ async function applyResult(
       tags: uniq([...(screen.tags ?? []), ...s.tags]),
       quality: Math.max(1, Math.min(5, Math.round(s.quality))),
       isUi: s.is_ui ? 1 : 0,
+      // Claude's design type wins over CLIP's, but never over a person's label.
+      ...(screen.classification?.from === "user"
+        ? {}
+        : {
+            designType: s.design_type,
+            classification: {
+              from: "claude" as const,
+              stylesFrom: "claude" as const,
+              scores: [{ value: s.design_type, score: 1 }],
+              styles: [],
+              measured: [],
+              needsReview: false,
+              examples: 0,
+              at: new Date().toISOString(),
+            },
+          }),
       platform: screen.platform === "unknown" ? s.platform : screen.platform,
       status: "enriched",
       error: null,

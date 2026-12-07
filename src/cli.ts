@@ -87,6 +87,14 @@ async function main() {
       return closeDb();
     }
 
+    case "classify": {
+      // Re-run the design type / style classifier over every screen (keeps labels people set).
+      await migrate();
+      await enqueue("classify", { all: true });
+      console.log("queued: classify every screen (the worker in `pnpm start` runs it)");
+      return closeDb();
+    }
+
     case "login": {
       const url = args[0];
       if (!url) throw new Error("Usage: pnpm cli login <url>");

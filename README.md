@@ -24,6 +24,7 @@ Browsing works the same way as on Mobbin:
 - **Capture websites** with Playwright at desktop, iPad and iPhone sizes, in light and dark mode. Each capture is a full-page screenshot that is split into **sections** (hero, pricing, FAQ…) and **components** (buttons, cards, inputs…), with their real CSS, sizes, colours and the page's design tokens (CSS variables, type scale, radii, shadows).
 - **Import images** from URLs you choose (Pinterest pins, Dribbble shots, Behance projects, direct image links). The importer finds the largest original. You can also upload your own designs or real device screenshots.
 - **Classify automatically.** Without any API key, websites get a category guessed from their words (Finance, Developer Tools, Business…), screen patterns from their headings and forms, section types from the page structure, and style tags (light/dark, gradient, colourful, minimal) from measured colours.
+- **Design type and style, free.** Every screen or image gets a design type (App Screen, Website, Dashboard & Web App, UI Kit & Components, Icon Set, Illustration, 3D Render, Logo & Branding, Poster & Graphic, Photo, Typography, Wireframe) and visual styles (minimal, bold, glassmorphism, brutalist, flat, editorial…). It uses the local CLIP model, with no API calls. Unsure results are flagged **To review**. Your corrections in the item viewer ("Type & style") are kept and teach the classifier: images that look like a corrected one follow your label. See [How classification works](#how-classification-works).
 - **Tag and describe** every screen with Claude (optional, needs `ANTHROPIC_API_KEY`). It names the screen type, patterns, style and quality, and overrides the rule-based category. For uploaded screenshots it also finds component boxes.
 - **Search** by words and by look: local CLIP embeddings make "dark onboarding with illustration" work even on untagged images. Each item also lists visually similar items.
 - **MCP server** at `/mcp` lets Claude Code, Claude Desktop or any MCP client search the library, view references as images, read component CSS and tokens, queue new captures and save items to collections.
@@ -114,6 +115,19 @@ pnpm typecheck && pnpm test
 
 ---
 
+## How classification works
+
+All of it runs locally and costs nothing. Claude is optional on top.
+
+1. **Zero-shot CLIP.** Each image's CLIP embedding (already computed for search) is compared with a few text prompts per design type and per style (`DESIGN_TYPE_DEFS` and `VISUAL_STYLE_DEFS` in `src/taxonomy.ts`). The closest type wins. A style is only given when it matches better than a description of an ordinary design.
+2. **Facts.** A page captured from a URL can only be a website or a web app. A phone-shaped image leans towards an app screen. Colours (dark/light, colourful/monochrome) are measured from the pixels.
+3. **Your examples.** Correcting a type or style, or pressing **Looks right**, stores the label. New and similar existing images are re-scored with your labelled lookalikes voting; the more and closer they are, the more they count. Labels you set are never overwritten.
+4. **Claude (optional).** With `ANTHROPIC_API_KEY` set, Claude also names the design type, and its answer wins over CLIP's, but never over yours.
+
+Results are flagged for review when the top type is under 50% or a close second exists. Re-run everything after changing prompts with `pnpm cli classify` (or `POST /api/classify`). Check accuracy on the bundled test pages with `node scripts/classify-eval.mjs` (server running). Score a folder of your own images with `pnpm tsx scripts/classify-folder.ts <folder>`.
+
+On the bundled test pages (uploaded as plain images, with no hints), zero-shot gets 9 of 11 design types right. The two misses (a glass-style landing page and a brutalist page, read as UI kit and poster) are flagged for review. After correcting them, a lookalike page is classified correctly.
+
 ## Connect Claude (MCP)
 
 ```bash
@@ -140,7 +154,7 @@ An agent connected there only sees that project's references, and the brief is s
 
 | tool | what it does |
 |---|---|
-| `search_designs` | text and visual search with filters (kind, platform, screen pattern, UI element, app category, fidelity, style) |
+| `search_designs` | text and visual search with filters (kind, platform, design type, screen pattern, UI element, app category, fidelity, styles) |
 | `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections, components, its app and the flows it is in |
 | `find_similar` | visually similar items |
 | `list_apps` / `get_app` | apps and sites with category, versions, screens, flows, design tokens / CSS variables and, for sites, the section library grouped by type |

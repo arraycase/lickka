@@ -53,6 +53,24 @@ export const captures = pgTable(
   (t) => [index("captures_source_idx").on(t.sourceId)],
 );
 
+export interface Classification {
+  /** Who decided the design type: the CLIP classifier, rules, Claude, or a person. */
+  from: "clip" | "rules" | "claude" | "user";
+  /** Who decided the visual styles. "user" styles are never overwritten. */
+  stylesFrom: "clip" | "claude" | "user";
+  /** Top design types with probabilities (0..1). */
+  scores: Array<{ value: string; score: number }>;
+  /** Visual styles chosen by the classifier, with scores. */
+  styles: Array<{ value: string; score: number }>;
+  /** Colour styles measured from the pixels (dark, light, colorful, monochrome). */
+  measured: string[];
+  /** The classifier was unsure: a person should confirm. */
+  needsReview: boolean;
+  /** How many of your labelled examples influenced this result. */
+  examples: number;
+  at: string;
+}
+
 export type Bbox = { x: number; y: number; w: number; h: number };
 export type Swatch = { hex: string; share: number };
 
@@ -102,6 +120,10 @@ export const items = pgTable(
      * hide these; the screen still shows them in its overlay.
      */
     duplicateOf: text("duplicate_of"),
+    /** What the image is (app-screen, website, illustration, ui-kit…). See DESIGN_TYPES. */
+    designType: text("design_type"),
+    /** How designType and the visual styles were decided, with scores. */
+    classification: jsonb("classification").$type<Classification | null>(),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
   },
@@ -109,6 +131,7 @@ export const items = pgTable(
     index("items_source_idx").on(t.sourceId),
     index("items_parent_idx").on(t.parentId),
     index("items_duplicate_idx").on(t.duplicateOf),
+    index("items_design_type_idx").on(t.designType),
     index("items_kind_idx").on(t.kind, t.createdAt),
     index("items_fts_idx").using("gin", sql`to_tsvector('english', ${t.searchText})`),
   ],

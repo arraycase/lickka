@@ -69,6 +69,29 @@ export function pageStyleTags(sections: Array<{ styleTags: string[] }>, palette:
   return [...out];
 }
 
+/**
+ * Colour styles of any image from its palette: dark or light, colourful or monochrome.
+ * Works for uploads and imports, which have no measured sections.
+ */
+export function paletteStyleTags(palette: Array<{ hex: string; share?: number }>): string[] {
+  if (!palette.length) return [];
+  const total = palette.reduce((n, c) => n + (c.share ?? 1), 0) || 1;
+  const lum = palette.reduce((n, c) => n + luminance(c.hex) * (c.share ?? 1), 0) / total;
+  const out = [lum < 0.35 ? "dark" : "light"];
+  const vivid = palette.filter((c) => saturation(c.hex) > 0.45 && luminance(c.hex) > 0.12);
+  const vividShare = vivid.reduce((n, c) => n + (c.share ?? 1), 0) / total;
+  if (vivid.length >= 3 || vividShare > 0.35) out.push("colorful");
+  else if (vivid.length === 0) out.push("monochrome");
+  return out;
+}
+
+function luminance(hex: string): number {
+  const m = hex.replace("#", "").match(/.{2}/g);
+  if (!m) return 1;
+  const [r, g, b] = m.map((x) => parseInt(x, 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 function saturation(hex: string): number {
   const m = hex.replace("#", "").match(/.{2}/g);
   if (!m) return 0;
