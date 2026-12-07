@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { qs, type App, type Facets, type FlowSummary, type Item } from "../api";
-import { AppGrid, ElementGrid, FlowGrid, GridSkeleton, ScreenGrid, SectionTypeExplore } from "../components/cards";
+import { AppGrid, ElementGrid, FlowGrid, GridSkeleton, SectionTypeExplore } from "../components/cards";
+import { ItemMasonry } from "../components/masonry";
+import { PageHeader, Pill, PillBar } from "../components/Shell";
 import { FilterDialog, type FilterKey, type Filters } from "../components/FilterDialog";
 import { FilterIcon, PlusIcon } from "../components/icons";
-import { Button, Chip, Empty, Segmented, SelectMenu, Spinner, Tabs, cx } from "../components/ui";
+import { Button, Chip, Empty, SelectMenu, Spinner } from "../components/ui";
 import { useApi, useInView, usePaged } from "../hooks";
 import { label, useTaxonomy } from "../taxonomy";
 
@@ -87,42 +89,34 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
 
   return (
     <div>
-      {/* ------------------------------------------------------ sub-nav */}
-      <div className="glass-bar sticky top-16 z-20 -mx-4 px-4 sm:-mx-8 sm:px-8">
-        <div className="no-scrollbar flex h-16 items-center gap-3 overflow-x-auto [&>*]:shrink-0">
-          {section === "apps" ? (
-            <Segmented
-              value={platformParam === "android" ? "android" : platformParam === "other" ? "other" : "ios"}
-              onChange={(v) => navigate(`/apps/${v}${tab === "apps" ? "" : "/" + tab}`)}
-              options={[
-                { value: "ios", label: "iOS" },
-                { value: "android", label: "Android" },
-                ...(hasOther ? [{ value: "other", label: "Other" }] : []),
-              ]}
-            />
-          ) : (
-            <Segmented
-              value={device ?? "desktop"}
-              onChange={(v) => setParam({ device: v === "desktop" ? null : v })}
-              options={[
-                { value: "desktop", label: "Desktop" },
-                { value: "mobile-web", label: "Mobile" },
-                { value: "tablet", label: "Tablet" },
-              ]}
-            />
-          )}
-          <Tabs
-            value={tab}
-            onChange={goTab}
-            options={[
-              { value: "apps", label: appsLabel },
-              { value: "screens", label: "Screens" },
-              ...(section === "sites" ? [{ value: "sections" as BrowseTab, label: "Sections" }] : []),
-              { value: "ui-elements", label: "UI Elements" },
-              { value: "flows", label: "Flows" },
-            ]}
-          />
-          <div className="ml-auto flex items-center gap-2">
+      <PageHeader
+        title={section === "sites" ? "Websites" : platform === "android" ? "Android Apps" : platform === "unknown" ? "Other images" : "iOS Apps"}
+        subtitle={
+          section === "sites"
+            ? "Pages captured at desktop and mobile size, split into sections and elements."
+            : platform === "unknown"
+              ? "Images from uploads and imports."
+              : "Screens, UI elements and flows."
+        }
+      />
+      <PillBar
+        right={
+          <>
+            {tab === "screens" && (facets?.review["needs-review"] ?? 0) > 0 && (
+              <button
+                onClick={() => setParam({ review: review ? null : "1" })}
+                title="Images the classifier was unsure about. Confirm or correct them to teach it."
+                data-active={review}
+                className="pill"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                To review {facets!.review["needs-review"]}
+              </button>
+            )}
+            <button onClick={() => setFilterOpen(true)} data-active={activeCount > 0} className={activeCount ? "pill" : "pill-outline"}>
+              <FilterIcon size={14} />
+              Filter{activeCount > 0 && ` ${activeCount}`}
+            </button>
             {tab !== "flows" && (
               <SelectMenu
                 value={sort}
@@ -130,50 +124,63 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
                 options={
                   tab === "apps"
                     ? [
-                        { value: "latest", label: "Latest" },
+                        { value: "latest", label: "Recent" },
                         { value: "name", label: "Name" },
                         { value: "screens", label: "Most screens" },
                       ]
                     : [
-                        { value: "latest", label: "Latest" },
+                        { value: "latest", label: "Recent" },
                         { value: "quality", label: "Top rated" },
                         { value: "oldest", label: "Oldest" },
                       ]
                 }
               />
             )}
-            {tab === "screens" && (facets?.review["needs-review"] ?? 0) > 0 && (
-              <button
-                onClick={() => setParam({ review: review ? null : "1" })}
-                title="Images the classifier was unsure about. Confirm or correct them to teach it."
-                className={cx(
-                  "inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium",
-                  review ? "btn-ink text-white" : "glass text-ink-2 hover:text-ink",
-                )}
-              >
-                <span className={cx("h-2 w-2 rounded-full", review ? "bg-amber-300" : "bg-amber-500")} />
-                To review
-                <span className={cx("tabular-nums", review ? "text-white/70" : "text-muted")}>{facets!.review["needs-review"]}</span>
-              </button>
-            )}
-            <button
-              onClick={() => setFilterOpen(true)}
-              className={cx(
-                "inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium",
-                activeCount ? "btn-ink text-white" : "glass text-ink-2 hover:text-ink",
-              )}
-            >
-              <FilterIcon size={17} />
-              Filter
-              {activeCount > 0 && <span className="ml-0.5 rounded-full bg-white/20 px-1.5 text-[11px]">{activeCount}</span>}
-            </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      >
+        {(
+          [
+            { value: "apps", label: section === "sites" ? "Sites" : "Apps" },
+            { value: "screens", label: section === "sites" ? "Pages" : "Screens" },
+            ...(section === "sites" ? [{ value: "sections" as BrowseTab, label: "Sections" }] : []),
+            { value: "ui-elements", label: "UI Elements" },
+            { value: "flows", label: "Flows" },
+          ] as Array<{ value: BrowseTab; label: string }>
+        ).map((o) => (
+          <Pill key={o.value} active={tab === o.value} onClick={() => goTab(o.value)}>
+            {o.label}
+          </Pill>
+        ))}
+        <span className="mx-1 h-4 w-px shrink-0 bg-black/10" />
+        {section === "sites"
+          ? (
+              [
+                { value: "desktop", label: "Desktop" },
+                { value: "mobile-web", label: "Mobile" },
+                { value: "tablet", label: "Tablet" },
+              ] as const
+            ).map((o) => (
+              <Pill key={o.value} active={(device ?? "desktop") === o.value} onClick={() => setParam({ device: o.value === "desktop" ? null : o.value })}>
+                {o.label}
+              </Pill>
+            ))
+          : (
+              [
+                { value: "ios", label: "iOS" },
+                { value: "android", label: "Android" },
+                ...(hasOther ? [{ value: "other", label: "Other" }] : []),
+              ] as Array<{ value: string; label: string }>
+            ).map((o) => (
+              <Pill key={o.value} active={(platformParam === "android" ? "android" : platformParam === "other" ? "other" : "ios") === o.value} onClick={() => navigate(`/apps/${o.value}${tab === "apps" ? "" : "/" + tab}`)}>
+                {o.label}
+              </Pill>
+            ))}
+      </PillBar>
 
       {/* ------------------------------------------------------ active filters */}
       {(activeCount > 0 || q || review) && (
-        <div className="flex flex-wrap items-center gap-2 pt-5">
+        <div className="flex flex-wrap items-center gap-2 pt-2">
           {q && <Chip onRemove={() => setParam({ q: null })}>“{q}”</Chip>}
           {review && <Chip onRemove={() => setParam({ review: null })}>Needs review</Chip>}
           {FILTER_KEYS.flatMap((k) =>
@@ -194,7 +201,7 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
       )}
 
       {/* ------------------------------------------------------ results */}
-      <div className="pb-24 pt-6">
+      <div className="pb-24 pt-3">
         {exploring && facets && (
           <SectionTypeExplore
             counts={Object.fromEntries(Object.entries(facets.ui).filter(([k]) => sectionSlugs.has(k)))}
@@ -232,9 +239,9 @@ export default function Browse({ section }: { section: "apps" | "sites" }) {
         {paged.rows.length > 0 &&
           (tab === "apps" ? (
             <AppGrid apps={paged.rows as App[]} />
-          ) : tab === "screens" ? (
-            <ScreenGrid items={paged.rows as Item[]} device={platform === "web" ? (device === "desktop" ? "desktop" : "phone") : "auto"} />
-          ) : tab === "ui-elements" || tab === "sections" ? (
+          ) : tab === "screens" || tab === "sections" ? (
+            <ItemMasonry items={paged.rows as Item[]} min={platform !== "web" || device !== "desktop" ? 200 : 300} />
+          ) : tab === "ui-elements" ? (
             <ElementGrid items={paged.rows as Item[]} />
           ) : (
             <FlowGrid flows={paged.rows as FlowSummary[]} />

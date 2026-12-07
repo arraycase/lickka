@@ -56,7 +56,7 @@ export default function FlowPage() {
       </div>
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.025em]">{flow.name}</h1>
+          <h1 className="text-[16px] font-medium leading-tight ">{flow.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {flow.type && <Tag>{label(flow.type)}</Tag>}
             <Tag>{PLATFORM_LABEL[flow.platform] ?? flow.platform}</Tag>

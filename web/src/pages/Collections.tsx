@@ -11,11 +11,11 @@ export default function CollectionsPage() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   return (
-    <div className="pb-24 pt-10">
+    <div className="pb-24 pt-[21px]">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-semibold tracking-[-0.025em]">Collections</h1>
-          <p className="mt-1 text-[15px] text-muted">Boards of saved screens and UI elements. Agents can save here too.</p>
+          <h1 className="text-[16px] font-medium ">Collections</h1>
+          <p className="text-grey mt-0.5 text-[13px]">Boards of saved screens and UI elements. Agents can save here too.</p>
         </div>
         <Button variant="primary" onClick={() => setOpen(true)}>
           <PlusIcon size={17} /> New collection
@@ -106,8 +106,8 @@ export function CollectionPage() {
           <BookmarkIcon size={32} />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.025em]">{col?.name ?? "Collection"}</h1>
-          <p className="mt-1 text-[15px] text-muted">{data?.total ?? 0} saved</p>
+          <h1 className="text-[16px] font-medium leading-tight ">{col?.name ?? "Collection"}</h1>
+          <p className="text-grey mt-0.5 text-[13px]">{data?.total ?? 0} saved</p>
           {!!col?.projects?.length && (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {col.projects.map((p) => (

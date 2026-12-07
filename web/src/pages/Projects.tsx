@@ -14,11 +14,11 @@ export default function ProjectsPage() {
   const { data, refresh } = useApi<Project[]>("/api/projects");
   const [editing, setEditing] = useState<Project | "new" | null>(null);
   return (
-    <div className="pb-24 pt-10">
+    <div className="pb-24 pt-[21px]">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-semibold tracking-[-0.025em]">Projects</h1>
-          <p className="mt-1 max-w-2xl text-[15px] text-muted">
+          <h1 className="text-[16px] font-medium ">Projects</h1>
+          <p className="text-grey mt-0.5 max-w-2xl text-[13px]">
             Group collections and apps for one product. Point an agent at a project and it only uses those references, guided by the
             project brief.
           </p>
@@ -120,7 +120,7 @@ export function ProjectPage() {
           <FolderIcon size={34} strokeWidth={1.5} />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[34px] font-semibold leading-tight tracking-[-0.03em]">{p.name}</h1>
+          <h1 className="text-[16px] font-medium leading-tight ">{p.name}</h1>
           {p.description && <p className="mt-1 text-[16px] text-muted">{p.description}</p>}
           <div className="mt-3 flex flex-wrap gap-1.5 text-[13px] text-muted">
             <span>{plural(p.collections.length, "collection")}</span>·<span>{plural(p.apps.length, "app")}</span>·

@@ -27,11 +27,11 @@ export default function ActivityPage() {
   const failed = data?.filter((j) => j.status === "failed").length ?? 0;
 
   return (
-    <div className="mx-auto max-w-4xl pb-24 pt-10">
+    <div className="max-w-4xl pb-24 pt-[21px]">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-semibold tracking-[-0.025em]">Activity</h1>
-          <p className="mt-1 text-[15px] text-muted">
+          <h1 className="text-[16px] font-medium ">Activity</h1>
+          <p className="text-grey mt-0.5 text-[13px]">
             {active ? `${active} running or queued` : "All caught up"}
             {failed ? ` · ${failed} failed` : ""}
           </p>

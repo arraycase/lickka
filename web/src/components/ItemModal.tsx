@@ -5,6 +5,7 @@ import { copy, copyImage, useApi, useKey } from "../hooks";
 import { useModal } from "../modal";
 import { PLATFORM_LABEL, label } from "../taxonomy";
 import { frameOf } from "./cards";
+import { AutoVideo, clock } from "./masonry";
 import {
   ChevronLeft,
   ChevronRight,
@@ -22,7 +23,6 @@ import { DesignPanel } from "./DesignPanel";
 import { SaveMenu } from "./SaveMenu";
 import { AppIcon, CodeBlock, IconButton, Menu, MenuItem, Segmented, Swatches, Tag, cx, fidelityLabel, toast } from "./ui";
 
-type Overlay = "none" | "sections" | "components";
 
 export function ItemModal() {
   const [params] = useSearchParams();
@@ -48,44 +48,47 @@ export function ItemModal() {
   }, [Boolean(id)]);
 
   if (!id) return null;
+  // recent.design item page: the sidebar stays, the item fills the rest of the window.
   return (
-    <div className="backdrop-glass anim-fade fixed inset-0 z-50 flex items-stretch justify-center px-3 py-3 sm:px-16 sm:py-5" onMouseDown={() => modal.close()}>
-      {prev && (
-        <NavArrow side="left" onClick={() => modal.open(prev)} />
-      )}
-      {next && (
-        <NavArrow side="right" onClick={() => modal.open(next)} />
-      )}
-      <div
-        onMouseDown={(e) => e.stopPropagation()}
-        className="glass-thick anim-pop flex w-full max-w-[1400px] overflow-hidden rounded-[30px]"
-      >
-        <ModalBody key={id} id={id} highlight={highlight} position={index >= 0 ? `${index + 1} / ${list.length}` : null} />
-      </div>
+    <div className="anim-fade fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white lg:left-[252px] lg:flex-row lg:overflow-hidden">
+      <ModalBody
+        key={id}
+        id={id}
+        highlight={highlight}
+        nav={{ prev: prev ? () => modal.open(prev) : null, next: next ? () => modal.open(next) : null, position: index >= 0 ? `${index + 1} / ${list.length}` : null }}
+      />
     </div>
   );
 }
 
-function NavArrow({ side, onClick }: { side: "left" | "right"; onClick: () => void }) {
-  return (
-    <button
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={onClick}
-      className={cx(
-        "glass absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-ink transition hover:scale-105 sm:grid",
-        side === "left" ? "left-3" : "right-3",
-      )}
-      aria-label={side === "left" ? "Previous" : "Next"}
-    >
-      {side === "left" ? <ChevronLeft /> : <ChevronRight />}
-    </button>
-  );
+type Nav = { prev: (() => void) | null; next: (() => void) | null; position: string | null };
+type Stage = "image" | "sections" | "components" | "video";
+
+function ago(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function ModalBody({ id, highlight, position }: { id: string; highlight: string | null; position: string | null }) {
+const RoundBtn = ({ label: l, onClick, children, href }: { label: string; onClick?: () => void; children: React.ReactNode; href?: string }) =>
+  href ? (
+    <a href={href} target="_blank" rel="noreferrer" title={l} aria-label={l} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
+      {children}
+    </a>
+  ) : (
+    <button onClick={onClick} title={l} aria-label={l} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
+      {children}
+    </button>
+  );
+
+function ModalBody({ id, highlight, nav }: { id: string; highlight: string | null; nav: Nav }) {
   const { data, refresh } = useApi<ItemDetail>(`/api/items/${id}`);
   const { data: similar } = useApi<Item[]>(`/api/items/${id}/similar?limit=6`);
-  const [overlay, setOverlay] = useState<Overlay>("none");
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [videoId, setVideoId] = useState<string | null>(null);
   const [fit, setFit] = useState<"fit" | "actual">("fit");
   const [hlType, setHlType] = useState<string | null>(null);
   const modal = useModal();
@@ -93,14 +96,19 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
 
   if (!data)
     return (
-      <div className="flex flex-1">
-        <div className="skeleton flex-1" />
-        <div className="w-[380px] border-l border-black/[0.06]" />
-      </div>
+      <>
+        <div className="w-full shrink-0 lg:w-[340px]" />
+        <div className="stage skeleton flex-1" />
+      </>
     );
 
   const { item, source, capture, parent, sections, components } = data;
+  const videos = data.videos ?? [];
   const isScreen = item.kind === "screen";
+  const hasVideo = !!item.videoUrl || videos.length > 0;
+  const mode: Stage = stage ?? (hasVideo && item.kind !== "screen" ? "video" : "image");
+  const playing = item.videoUrl ? item : videos.find((v) => v.id === videoId) ?? videos[0];
+  const overlay = mode === "sections" || mode === "components" ? mode : "none";
   const frame = frameOf(item);
   const tall = isScreen && frame.device !== "phone" && item.width && item.height && item.height / item.width > 0.8;
   const boxes: Item[] =
@@ -118,171 +126,123 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
   const ptH = item.height ? item.height / (item.scale || 1) : null;
   const elements = isScreen ? item.elements : [];
   const componentTypes = new Set(components.map((c) => c.type));
+  const interaction = (item.tokens as { interaction?: { did?: string[] } }).interaction;
+  const measured = item.classification?.measured ?? [];
+  const visualStyles = item.styleTags.filter((t) => !["light", "dark", "colorful", "monochrome"].includes(t));
+  const colourWords = item.styleTags.filter((t) => ["light", "dark", "colorful", "monochrome", "gradient", "pastel"].includes(t));
+  const kindLabel =
+    item.kind === "video"
+      ? item.type === "scroll"
+        ? "Scroll-through"
+        : "Video"
+      : item.kind === "screen"
+        ? label(item.designType ?? (item.platform === "web" ? "website" : "app-screen"))
+        : `${item.kind === "section" ? "Section" : "Element"} · ${label(item.type) || "—"}`;
+  const device = capture?.device ?? (item.tags.includes("desktop") ? "Desktop" : item.tags.includes("mobile-web") ? "Mobile" : null);
 
   const goFilter = (param: "pattern" | "element", value: string) => {
+    modal.close();
     const section = item.platform === "web" ? "/sites" : `/apps/${item.platform === "android" ? "android" : "ios"}`;
     navigate(`${section}/screens?${param}=${encodeURIComponent(value)}`);
   };
 
+  const facts: Array<[string, React.ReactNode]> = [
+    ["Source", <Link to={`/app/${source.id}`} onClick={() => modal.close()} className="hover:underline">{source.name}</Link>],
+    ...(item.pageUrl ? ([["Page", <a href={item.pageUrl} target="_blank" rel="noreferrer" className="hover:underline">{new URL(item.pageUrl).pathname || "/"}</a>]] as Array<[string, React.ReactNode]>) : []),
+    ["Platform", PLATFORM_LABEL[item.platform] ?? item.platform],
+    ...(device ? ([["Device", device]] as Array<[string, React.ReactNode]>) : []),
+    ...(source.category ? ([["Category", source.category]] as Array<[string, React.ReactNode]>) : []),
+    ...(colourWords.length ? ([["Color", <StackList items={colourWords.map(label)} />]] as Array<[string, React.ReactNode]>) : []),
+    ...(visualStyles.length ? ([["Style", <StackList items={visualStyles.map(label)} />]] as Array<[string, React.ReactNode]>) : []),
+    ...(item.designType && item.kind === "screen" ? ([["Type", label(item.designType)]] as Array<[string, React.ReactNode]>) : []),
+    ...(interaction?.did?.length
+      ? ([["Interaction", <StackList items={[...new Set(interaction.did.map((d) => ({ hover: "Hover effect", tab: "Tabs", open: "Accordion", next: "Carousel" })[d.split(":")[0]] ?? d))]} />]] as Array<[string, React.ReactNode]>)
+      : []),
+    ...(item.duration ? ([["Duration", clock(item.duration)]] as Array<[string, React.ReactNode]>) : []),
+    ...(ptW && ptH ? ([["Size", `${Math.round(ptW)} × ${Math.round(ptH)}${item.scale !== 1 ? ` @${item.scale}x` : ""}`]] as Array<[string, React.ReactNode]>) : []),
+    ["Saved as", fidelityLabel(item.fidelity)],
+  ];
+
   return (
     <>
-      {/* ---------------------------------------------------- image */}
-      <div className="relative flex min-w-0 flex-1 flex-col bg-[linear-gradient(180deg,rgba(236,236,238,0.7),rgba(244,244,246,0.55))]">
-        <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-          {(sections.length > 0 || components.length > 0) && (
-            <Segmented<Overlay>
-              size="sm"
-              value={overlay}
-              onChange={(v) => (setOverlay(v), setHlType(null))}
-              options={[
-                { value: "none", label: "Image" },
-                ...(sections.length ? [{ value: "sections" as Overlay, label: `Sections ${sections.length}` }] : []),
-                ...(components.length ? [{ value: "components" as Overlay, label: `Components ${components.length}` }] : []),
-              ]}
-            />
+      {/* ---------------------------------------------------- info column */}
+      <aside className="order-2 flex w-full shrink-0 flex-col px-5 lg:order-1 lg:min-h-0 lg:w-[340px] lg:overflow-y-auto lg:pl-0 lg:pr-5">
+        <div className="sticky top-0 z-10 -mx-5 flex h-[60px] shrink-0 items-center gap-1.5 bg-white px-5 lg:-ml-0 lg:pl-0">
+          <RoundBtn label="Close (Esc)" onClick={() => modal.close()}>
+            <CloseIcon size={16} />
+          </RoundBtn>
+          {(nav.prev || nav.next) && (
+            <>
+              <RoundBtn label="Previous (←)" onClick={() => nav.prev?.()}>
+                <ChevronLeft size={16} />
+              </RoundBtn>
+              <RoundBtn label="Next (→)" onClick={() => nav.next?.()}>
+                <ChevronRight size={16} />
+              </RoundBtn>
+              {nav.position && <span className="text-faint ml-1 text-[12px] tabular-nums">{nav.position}</span>}
+            </>
           )}
-          {parent && (
-            <button
-              onClick={() => modal.open(parent.id)}
-              className="glass inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium"
-            >
-              <ChevronLeft size={14} /> View in screen
-            </button>
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            {position && <span className="text-xs tabular-nums text-muted">{position}</span>}
-            {isScreen && (
-              <Segmented<"fit" | "actual">
-                size="sm"
-                value={fit}
-                onChange={setFit}
-                options={[
-                  { value: "fit", label: tall ? "Fit width" : "Fit" },
-                  { value: "actual", label: "1×" },
-                ]}
-              />
-            )}
-          </div>
-        </div>
-        <div className={cx("min-h-0 flex-1 overflow-auto px-6 pb-6", !isScreen && "flex items-center justify-center")}>
-          <div
-            className={cx(
-              "relative mx-auto",
-              !isScreen && "checker rounded-2xl p-10",
-              isScreen && frame.device === "phone" && fit === "fit" && "h-full",
-            )}
-            style={
-              isScreen
-                ? fit === "actual"
-                  ? { width: ptW ?? undefined }
-                  : frame.device === "phone"
-                    ? { aspectRatio: item.width && item.height ? `${item.width}/${item.height}` : undefined, maxWidth: "100%" }
-                    : { maxWidth: Math.max(ptW ?? 0, 900) }
-                : undefined
-            }
-          >
-            <div
-              className="relative"
-              style={!isScreen ? { width: ptW ? Math.min(ptW * (ptW < 360 ? 2 : 1), 900) : undefined, maxWidth: "100%" } : { height: "100%" }}
-            >
-              <img
-                src={fileUrl(item.previewUrl)}
-                alt={item.title ?? ""}
-                className={cx(
-                  "block",
-                  isScreen && frame.device === "phone" && fit === "fit" ? "h-full w-auto" : "w-full",
-                  isScreen &&
-                    (frame.device === "phone"
-                      ? "rounded-[22px] border border-black/[0.07]"
-                      : "rounded-xl border border-black/[0.07]"),
-                  "bg-white shadow-[0_4px_24px_rgba(0,0,0,0.06)]",
-                )}
-              />
-              {item.width &&
-                item.height &&
-                boxes.map((b) =>
-                  b.bbox ? (
-                    <button
-                      key={b.id}
-                      onClick={() => modal.open(b.id)}
-                      title={`${label(b.type)}${b.title ? " · " + b.title : ""}`}
-                      className="group absolute rounded-[3px] border-[1.5px] border-[#ff3b6b] bg-[#ff3b6b]/[0.06] transition hover:bg-[#ff3b6b]/15"
-                      style={{
-                        left: `${((b.bbox.x * item.scale) / item.width!) * 100}%`,
-                        top: `${((b.bbox.y * item.scale) / item.height!) * 100}%`,
-                        width: `${((b.bbox.w * item.scale) / item.width!) * 100}%`,
-                        height: `${((b.bbox.h * item.scale) / item.height!) * 100}%`,
-                      }}
-                    >
-                      <span className="absolute -top-[22px] left-[-1.5px] hidden whitespace-nowrap rounded-t-[4px] bg-[#ff3b6b] px-1.5 py-0.5 text-[10px] font-semibold text-white group-hover:block">
-                        {label(b.type)}
-                      </span>
-                    </button>
-                  ) : null,
-                )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ---------------------------------------------------- sidebar */}
-      <aside className="flex w-[380px] shrink-0 flex-col border-l border-black/[0.06] bg-white/55">
-        <div className="flex items-center gap-3 border-b border-black/[0.06] px-5 py-4">
-          <Link to={`/app/${source.id}`} onClick={() => modal.close()} className="flex min-w-0 flex-1 items-center gap-3">
-            <AppIcon url={source.iconUrl ?? item.sourceIconUrl} name={source.name} size={36} />
-            <div className="min-w-0">
-              <div className="truncate text-[15px] font-semibold hover:underline">{source.name}</div>
-              <div className="truncate text-xs text-muted">
-                {PLATFORM_LABEL[item.platform] ?? item.platform}
-                {source.category && ` · ${source.category}`}
-              </div>
-            </div>
-          </Link>
-          <IconButton label="Close (Esc)" onClick={() => modal.close()}>
-            <CloseIcon />
-          </IconButton>
-        </div>
-
-        <div className="flex items-center gap-2 px-5 pt-4">
-          <SaveMenu itemId={item.id} saved={data.collections.map((c) => c.id)} onSaved={refresh} align="left" />
-          <IconButton
-            label="Copy image"
-            className="glass"
-            onClick={async () => {
-              try {
-                await copyImage(fileUrl(item.imageUrl ?? item.previewUrl));
-                toast("Image copied");
-              } catch {
-                toast("Copy failed — try Download");
-              }
-            }}
-          >
-            <CopyIcon size={18} />
-          </IconButton>
-          <a href={fileUrl(item.imageUrl)} download target="_blank" rel="noreferrer">
-            <IconButton label="Download original" className="glass">
-              <DownloadIcon size={18} />
-            </IconButton>
-          </a>
           <div className="ml-auto">
+            <SaveMenu itemId={item.id} saved={data.collections.map((c) => c.id)} onSaved={refresh} variant="icon" />
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center pt-2 text-center">
+          <Link to={`/app/${source.id}`} onClick={() => modal.close()}>
+            <AppIcon url={source.iconUrl ?? item.sourceIconUrl} name={source.name} size={48} className="!rounded-full" />
+          </Link>
+          <div className="text-grey mt-3 text-[15px] leading-tight">{kindLabel}</div>
+          <div className="mt-0.5 text-[15px] font-medium leading-tight">{item.kind === "screen" ? source.name : item.title && item.title !== item.type ? item.title : source.name}</div>
+          {item.description && <p className="mt-3 text-[13px] leading-[18px]">{item.description}</p>}
+          {!item.description && item.kind === "screen" && item.title && item.title !== source.name && <p className="mt-3 text-[13px] leading-[18px]">{item.title}</p>}
+          <div className="text-grey mt-3 text-[13px]">{ago(item.createdAt)}</div>
+          <div className="mt-4 flex items-center gap-1.5">
+            <RoundBtn
+              label="Copy image"
+              onClick={async () => {
+                try {
+                  await copyImage(fileUrl(item.imageUrl ?? item.previewUrl));
+                  toast("Image copied");
+                } catch {
+                  toast("Copy failed — try Download");
+                }
+              }}
+            >
+              <CopyIcon size={15} />
+            </RoundBtn>
+            <RoundBtn label={playing && mode === "video" ? "Download video" : "Download original"} href={fileUrl(playing && mode === "video" ? playing.videoUrl : item.imageUrl)}>
+              <DownloadIcon size={15} />
+            </RoundBtn>
+            {item.pageUrl && (
+              <RoundBtn label="Open page" href={item.pageUrl}>
+                <ExternalIcon size={15} />
+              </RoundBtn>
+            )}
             <Menu
               width={230}
               trigger={() => (
-                <IconButton label="More" className="glass">
-                  <MoreIcon size={18} />
-                </IconButton>
+                <span className="grid h-8 w-8 cursor-pointer place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1]">
+                  <MoreIcon size={15} />
+                </span>
               )}
             >
               {(close) => (
                 <>
-                  {item.pageUrl && (
-                    <MenuItem icon={<ExternalIcon size={16} />} onClick={() => (window.open(item.pageUrl!, "_blank"), close())}>
-                      Open page URL
-                    </MenuItem>
-                  )}
                   <MenuItem icon={<CopyIcon size={16} />} onClick={() => (copy(item.id), toast("ID copied — use it with the MCP get_design tool"), close())}>
                     Copy ID (for agents)
                   </MenuItem>
+                  {isScreen && item.platform === "web" && item.pageUrl && (
+                    <MenuItem
+                      icon={<PlayIcon />}
+                      onClick={async () => {
+                        close();
+                        await api(`/api/items/${item.id}/record`, { method: "POST" });
+                        toast("Recording queued: scroll-through and section clips");
+                      }}
+                    >
+                      {videos.length ? "Record videos again" : "Record videos"}
+                    </MenuItem>
+                  )}
                   {isScreen && (
                     <MenuItem
                       icon={<RefreshIcon size={16} />}
@@ -300,7 +260,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
                     icon={<TrashIcon size={16} />}
                     onClick={async () => {
                       close();
-                      if (!confirm(isScreen ? "Delete this screen and its sections/components?" : "Delete this element?")) return;
+                      if (!confirm(isScreen ? "Delete this screen and its sections/components?" : "Delete this item?")) return;
                       await api(`/api/items/${item.id}`, { method: "DELETE" });
                       toast("Deleted");
                       modal.close();
@@ -314,16 +274,17 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
           </div>
         </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-          {!isScreen && (
-            <div>
-              <div className="text-[15px] font-semibold">{label(item.type) || "Element"}</div>
-              {item.title && item.title !== item.type && <div className="mt-0.5 text-[13px] text-muted">{item.title}</div>}
+        <dl className="mt-6">
+          {facts.map(([k, v]) => (
+            <div key={k} className="flex items-start justify-between gap-4 border-t border-black/[0.08] py-[7px] text-[13px] leading-[18px] first:border-0">
+              <dt className="text-grey shrink-0">{k}</dt>
+              <dd className="min-w-0 break-words text-right">{v}</dd>
             </div>
-          )}
-          {item.description && <p className="text-[13px] leading-relaxed text-ink-2">{item.description}</p>}
+          ))}
+        </dl>
 
-          {isScreen && <DesignPanel item={item} onChange={refresh} />}
+        <div className="mt-6 space-y-6 pb-10">
+          {(isScreen || item.kind === "video") && <DesignPanel item={item} onChange={refresh} />}
 
           {isScreen && item.patterns.length > 0 && (
             <Field title="Screen patterns">
@@ -345,7 +306,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
                     active={hlType === e}
                     onClick={() => {
                       if (componentTypes.has(e)) {
-                        setOverlay("none");
+                        setStage("image");
                         setHlType(hlType === e ? null : e);
                       } else goFilter("element", e);
                     }}
@@ -363,17 +324,14 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
 
           {data.appearsOn.length > 1 && (
             <Field title={`Same ${item.kind === "section" ? "section" : "element"} on ${data.appearsOn.length} pages`}>
-              <div className="space-y-1">
+              <div>
                 {data.appearsOn.map((a) => (
                   <button
                     key={a.itemId}
                     onClick={() => modal.open(a.screenId)}
-                    className={cx(
-                      "flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] font-medium hover:bg-black/[0.04]",
-                      a.itemId === item.id && "bg-black/[0.04]",
-                    )}
+                    className={cx("flex w-full items-center gap-2 border-t border-black/[0.08] py-[7px] text-left text-[13px] first:border-0 hover:text-ink", a.itemId === item.id ? "text-ink" : "text-grey")}
                   >
-                    <GlobeIcon size={15} className="shrink-0 text-muted" />
+                    <GlobeIcon size={14} className="shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{a.pageUrl ? new URL(a.pageUrl).pathname : a.title}</span>
                     {a.itemId === data.canonicalId && <span className="text-[11px] text-faint">first seen</span>}
                   </button>
@@ -384,17 +342,12 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
 
           {data.flows.length > 0 && (
             <Field title="In flows">
-              <div className="space-y-1">
+              <div>
                 {data.flows.map((f) => (
-                  <Link
-                    key={f.id}
-                    to={`/flow/${f.id}`}
-                    onClick={() => modal.close()}
-                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[13px] font-medium hover:bg-black/[0.04]"
-                  >
-                    <FlowIcon size={16} className="text-muted" />
+                  <Link key={f.id} to={`/flow/${f.id}`} onClick={() => modal.close()} className="flex items-center gap-2 border-t border-black/[0.08] py-[7px] text-[13px] first:border-0 hover:underline">
+                    <FlowIcon size={15} className="text-muted" />
                     <span className="flex-1 truncate">{f.name}</span>
-                    <span className="text-xs text-muted">Step {f.position + 1}</span>
+                    <span className="text-grey text-xs">Step {f.position + 1}</span>
                   </Link>
                 ))}
               </div>
@@ -413,7 +366,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
 
           {item.html && (
             <details className="group">
-              <summary className="cursor-pointer list-none text-xs font-medium text-muted hover:text-ink">
+              <summary className="text-grey cursor-pointer list-none text-[13px] hover:text-ink">
                 <span className="group-open:hidden">Show HTML ▸</span>
                 <span className="hidden group-open:inline">Hide HTML ▾</span>
               </summary>
@@ -430,7 +383,7 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
                   <button
                     key={s.id}
                     onClick={() => modal.open(s.id, similar.map((x) => x.id))}
-                    className="overflow-hidden rounded-lg border border-black/[0.07] bg-surface"
+                    className="card-flat"
                     style={{ aspectRatio: String(Math.max(frameOf(s).aspect, 0.46)) }}
                     title={s.sourceName}
                   >
@@ -440,28 +393,137 @@ function ModalBody({ id, highlight, position }: { id: string; highlight: string 
               </div>
             </Field>
           )}
-        </div>
-
-        <div className="space-y-1 border-t border-black/[0.06] px-5 py-3 text-[11.5px] text-muted">
-          <div className="flex flex-wrap gap-x-3">
-            {ptW && ptH && (
-              <span>
-                {Math.round(ptW)}×{Math.round(ptH)} pt{item.scale !== 1 && ` @${item.scale}x`}
-              </span>
-            )}
-            {capture?.device && <span>{capture.device}</span>}
-            {capture?.colorScheme && <span className="capitalize">{capture.colorScheme}</span>}
-            <span>{fidelityLabel(item.fidelity)}</span>
-            <span>{new Date(item.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
-          </div>
-          {item.status !== "enriched" && (
-            <div>{item.status === "skipped" ? "Not tagged by Claude (no API key) — tags come from the page structure." : `Tagging: ${item.status}`}</div>
+          {item.status !== "enriched" && measured.length >= 0 && (
+            <div className="text-faint text-[12px]">
+              {item.status === "skipped" ? "Not tagged by Claude (no API key) — tags come from the page structure." : `Tagging: ${item.status}`}
+            </div>
           )}
         </div>
       </aside>
+
+      {/* ---------------------------------------------------- stage */}
+      <div className="stage relative order-1 flex h-[60vh] min-w-0 shrink-0 flex-col lg:order-2 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
+        <div className="flex h-[60px] shrink-0 items-center gap-2 px-4">
+          <button onClick={() => modal.close()} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-ink lg:hidden">
+            <CloseIcon size={16} />
+          </button>
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
+            {(sections.length > 0 || components.length > 0 || hasVideo) && item.kind !== "video" && (
+              <>
+                <button className="pill" data-active={mode === "image"} onClick={() => (setStage("image"), setHlType(null))}>
+                  {isScreen ? "Page" : "Image"}
+                </button>
+                {item.videoUrl && (
+                  <button className="pill" data-active={mode === "video"} onClick={() => setStage("video")}>
+                    ▶ Interaction {clock(item.duration)}
+                  </button>
+                )}
+                {videos.map((v) => (
+                  <button key={v.id} className="pill" data-active={mode === "video" && playing?.id === v.id} onClick={() => (setStage("video"), setVideoId(v.id))}>
+                    ▶ Scroll-through {clock(v.duration)}
+                  </button>
+                ))}
+                {sections.length > 0 && (
+                  <button className="pill" data-active={mode === "sections"} onClick={() => (setStage("sections"), setHlType(null))}>
+                    Sections {sections.length}
+                  </button>
+                )}
+                {components.length > 0 && (
+                  <button className="pill" data-active={mode === "components"} onClick={() => (setStage("components"), setHlType(null))}>
+                    Components {components.length}
+                  </button>
+                )}
+              </>
+            )}
+            {parent && (
+              <button onClick={() => modal.open(parent.id)} className="pill-outline">
+                <ChevronLeft size={13} /> View in page
+              </button>
+            )}
+          </div>
+          {isScreen && mode !== "video" && (
+            <div className="ml-auto flex items-center gap-2">
+              <button className="pill" data-active={fit === "fit"} onClick={() => setFit("fit")}>
+                {tall ? "Fit width" : "Fit"}
+              </button>
+              <button className="pill" data-active={fit === "actual"} onClick={() => setFit("actual")}>
+                1×
+              </button>
+            </div>
+          )}
+        </div>
+
+        {mode === "video" && playing?.videoUrl ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center px-6 pb-10 lg:px-16">
+            <AutoVideo key={playing.id} src={playing.videoUrl} poster={playing.previewUrl} controls className="max-h-full max-w-full bg-black/5" />
+          </div>
+        ) : (
+          <div className={cx("min-h-0 flex-1 overflow-auto px-6 pb-10 lg:px-16", !isScreen ? "flex items-center justify-center" : "pt-6")}>
+            <div
+              className={cx("relative mx-auto", isScreen && frame.device === "phone" && fit === "fit" && "h-full")}
+              style={
+                isScreen
+                  ? fit === "actual"
+                    ? { width: ptW ?? undefined }
+                    : frame.device === "phone"
+                      ? { aspectRatio: item.width && item.height ? `${item.width}/${item.height}` : undefined, maxWidth: "100%" }
+                      : { maxWidth: Math.min(Math.max(ptW ?? 0, 900), 1100) }
+                  : undefined
+              }
+            >
+              <div className="relative" style={!isScreen ? { width: ptW ? Math.min(ptW * (ptW < 360 ? 2 : 1), 1000) : undefined, maxWidth: "100%" } : { height: "100%" }}>
+                <img
+                  src={fileUrl(item.previewUrl)}
+                  alt={item.title ?? ""}
+                  className={cx("block bg-white", isScreen && frame.device === "phone" && fit === "fit" ? "h-full w-auto" : "w-full", frame.device === "phone" && isScreen && "rounded-[18px]")}
+                />
+                {item.width &&
+                  item.height &&
+                  boxes.map((b) =>
+                    b.bbox ? (
+                      <button
+                        key={b.id}
+                        onClick={() => modal.open(b.id)}
+                        title={`${label(b.type)}${b.title ? " · " + b.title : ""}`}
+                        className="group absolute rounded-[3px] border-[1.5px] border-[#ff2e93] bg-[#ff2e93]/[0.06] transition hover:bg-[#ff2e93]/15"
+                        style={{
+                          left: `${((b.bbox.x * item.scale) / item.width!) * 100}%`,
+                          top: `${((b.bbox.y * item.scale) / item.height!) * 100}%`,
+                          width: `${((b.bbox.w * item.scale) / item.width!) * 100}%`,
+                          height: `${((b.bbox.h * item.scale) / item.height!) * 100}%`,
+                        }}
+                      >
+                        <span className="absolute -top-[22px] left-[-1.5px] hidden whitespace-nowrap rounded-t-[4px] bg-[#ff2e93] px-1.5 py-0.5 text-[10px] font-medium text-white group-hover:block">
+                          {label(b.type)}
+                          {b.videoUrl && " ▶"}
+                        </span>
+                      </button>
+                    ) : null,
+                  )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </>
   );
 }
+
+function StackList({ items }: { items: string[] }) {
+  return (
+    <span className="flex flex-col items-end">
+      {items.map((x) => (
+        <span key={x}>{x}</span>
+      ))}
+    </span>
+  );
+}
+
+const PlayIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+    <path d="M5 3.5v9l7.5-4.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+  </svg>
+);
 
 const LAYOUTS: Record<string, string> = { grid: "Grid", split: "Split (media + text)", centered: "Centered", "two-column": "Two columns", stack: "Stacked" };
 
@@ -497,10 +559,10 @@ function SectionFacts({ info }: { info: SectionInfo }) {
   ];
   return (
     <Field title="Section">
-      <div className="overflow-hidden rounded-2xl ring-1 ring-black/[0.06]">
+      <div>
         {rows.map(([k, v]) => (
-          <div key={k} className="flex gap-3 border-b border-black/[0.05] px-3 py-2 text-[12.5px] last:border-0">
-            <div className="w-24 shrink-0 text-muted">{k}</div>
+          <div key={k} className="flex gap-3 border-t border-black/[0.08] py-[7px] text-[13px] first:border-0">
+            <div className="text-grey w-24 shrink-0">{k}</div>
             <div className="min-w-0 flex-1 break-words">{v}</div>
           </div>
         ))}
@@ -513,7 +575,7 @@ function Field({ title, hint, children }: { title: string; hint?: string; childr
   return (
     <div>
       <div className="mb-2 flex items-baseline justify-between">
-        <div className="text-xs font-semibold text-ink">{title}</div>
+        <div className="text-grey text-[13px]">{title}</div>
         {hint && <div className="text-[11px] text-faint">{hint}</div>}
       </div>
       {children}
@@ -543,7 +605,7 @@ function Spec({ item }: { item: Item }) {
     const styles = t.styles as Record<string, string>;
     return (
       <Field title="Spec · CSS px = points">
-        <div className="overflow-hidden rounded-2xl border border-line">
+        <div className="overflow-hidden border-y border-black/[0.08]">
           {t.size && <Row k="size" v={`${t.size.width} × ${t.size.height}`} />}
           {Object.entries(styles).map(([k, v]) => (
             <Row key={k} k={kebab(k)} v={v} />
@@ -558,7 +620,7 @@ function Spec({ item }: { item: Item }) {
   if (t.size)
     return (
       <Field title="Spec">
-        <div className="overflow-hidden rounded-2xl border border-line">
+        <div className="overflow-hidden border-y border-black/[0.08]">
           <Row k="size (pt)" v={`${t.size.width} × ${t.size.height}`} />
         </div>
       </Field>
@@ -572,7 +634,7 @@ export function TokenTable({ tokens: t, open = false }: { tokens: Record<string,
   const vars = Object.entries((t.cssVariables ?? {}) as Record<string, string>);
   return (
     <Field title="Design tokens (measured)">
-      <div className="overflow-hidden rounded-2xl border border-line">
+      <div className="overflow-hidden border-y border-black/[0.08]">
         <Row k="fonts" v={list(t.fonts, 4)} />
         <Row k="font sizes" v={list(t.fontSizes, 10)} />
         <Row k="weights" v={list(t.fontWeights)} />
@@ -616,7 +678,7 @@ function ColorList({ arr }: { arr?: Array<{ value: string }> }) {
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[112px_1fr] gap-2 border-b border-line px-3 py-[7px] text-[11.5px] last:border-0">
+    <div className="grid grid-cols-[112px_1fr] gap-2 border-b border-black/[0.06] py-[7px] text-[11.5px] last:border-0">
       <div className="font-mono text-muted">{k}</div>
       <div className="break-all font-mono text-ink">{v || "—"}</div>
     </div>

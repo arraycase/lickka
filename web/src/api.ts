@@ -1,4 +1,4 @@
-export type Kind = "screen" | "section" | "component";
+export type Kind = "screen" | "section" | "component" | "video";
 
 export interface Swatch {
   hex: string;
@@ -42,6 +42,10 @@ export interface Item {
   imageUrl: string | null;
   previewUrl: string | null;
   thumbUrl: string | null;
+  /** The video for kind "video"; on a section, the clip of it being used. */
+  videoUrl?: string | null;
+  /** Seconds. */
+  duration?: number | null;
   hasEmbedding: boolean;
   sourceName?: string;
   sourceUrl?: string | null;
@@ -110,6 +114,8 @@ export interface ItemDetail {
   parent: Item | null;
   sections: Item[];
   components: Item[];
+  /** Recordings of this page (scroll-throughs). */
+  videos: Item[];
   collections: Array<{ id: string; name: string }>;
   flows: Array<{ id: string; name: string; type: string | null; position: number }>;
   /** Pages of the same site where this section/component also appears (it and its repeats). */
@@ -231,7 +237,7 @@ export interface Taxonomy {
 }
 
 export type Facets = Record<
-  "pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style" | "design" | "review",
+  "pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style" | "design" | "review" | "kind",
   Record<string, number>
 >;
 

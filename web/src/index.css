@@ -6,9 +6,9 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Neutral, Mobbin-like palette: white canvas, near-black ink, soft gray surfaces. */
-  --color-ink: #0d0d0d;
+  --color-ink: #0b0b0b;
   --color-ink-2: #3d3d3d;
-  --color-muted: #747474;
+  --color-muted: #838383;
   --color-faint: #a3a3a3;
   --color-line: #e8e8e8;
   --color-line-2: #dedede;
@@ -23,7 +23,8 @@ html {
 }
 body {
   @apply bg-white text-ink;
-  font-size: 14px;
+  font-size: 13px;
+  color: rgb(11, 11, 11);
 }
 ::selection { background: #0d0d0d; color: #fff; }
 
@@ -47,101 +48,52 @@ body {
 .skeleton { background: linear-gradient(90deg, #f1f1f1 0%, #f7f7f7 50%, #f1f1f1 100%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
 @keyframes shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
 
-/* ------------------------------------------------------------------ Liquid glass
- * iOS-style translucent material: blur + saturation of what is behind, a bright specular
- * top edge, a thin light rim and a soft drop shadow. In @layer components so Tailwind
- * utilities (fixed, absolute, sizes) still win.
+/* ------------------------------------------------------------------ Flat surfaces
+ * Flat, editorial look in the manner of recent.design: white canvas, hairline rules,
+ * grey pills and black active pills, no shadows or blur. The old glass class names are kept
+ * as aliases so every screen picks the flat look up. In @layer components so utilities win.
  */
 @layer components {
   .glass,
-  .glass-thick,
-  .glass-dark,
-  .glass-chip {
-    -webkit-backdrop-filter: blur(22px) saturate(190%);
-    backdrop-filter: blur(22px) saturate(190%);
-  }
-  .glass {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.52));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.9),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.5),
-      inset 0 -1px 1px rgba(0, 0, 0, 0.03),
-      0 0 0 0.5px rgba(0, 0, 0, 0.07),
-      0 6px 24px -8px rgba(0, 0, 0, 0.16);
-  }
-  .glass-thick {
-    -webkit-backdrop-filter: blur(40px) saturate(200%);
-    backdrop-filter: blur(40px) saturate(200%);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.78));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.6),
-      0 0 0 0.5px rgba(0, 0, 0, 0.08),
-      0 30px 80px -20px rgba(0, 0, 0, 0.35);
-  }
-  .glass-dark {
-    color: #fff;
-    background: linear-gradient(180deg, rgba(44, 44, 46, 0.74), rgba(28, 28, 30, 0.7));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-      0 12px 32px -10px rgba(0, 0, 0, 0.45);
-  }
-  /* Small controls floating over screenshots (copy / save). */
-  .glass-chip {
-    background: rgba(255, 255, 255, 0.66);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.95),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
-      0 0 0 0.5px rgba(0, 0, 0, 0.1),
-      0 4px 14px -4px rgba(0, 0, 0, 0.25);
-  }
-  .glass-chip:hover { background: rgba(255, 255, 255, 0.85); }
-  /* Sticky bars: content scrolls visibly underneath. */
-  .glass-bar {
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
-    background: rgba(255, 255, 255, 0.74);
-  }
-  /* The raised thumb inside segmented controls and pill tabs. */
+  .glass-chip,
   .glass-thumb {
-    background: linear-gradient(180deg, #fff, rgba(255, 255, 255, 0.9));
-    box-shadow:
-      inset 0 1px 0 #fff,
-      0 0 0 0.5px rgba(0, 0, 0, 0.08),
-      0 2px 6px -1px rgba(0, 0, 0, 0.14),
-      0 1px 1px rgba(0, 0, 0, 0.04);
-  }
-  /* Recessed track for segmented controls, search fields and inputs. */
-  .glass-well {
-    background: rgba(118, 118, 128, 0.1);
-    box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.06);
-  }
-  /* Primary black pill with a glassy top sheen. */
-  .btn-ink {
-    background: linear-gradient(180deg, #2a2a2a, #0d0d0d);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      0 0 0 0.5px rgba(0, 0, 0, 0.6),
-      0 4px 12px -4px rgba(0, 0, 0, 0.4);
-  }
-  .btn-ink:hover { background: linear-gradient(180deg, #3a3a3a, #1a1a1a); }
-  /* Mobbin's soft gray card container, with a faint inner light. */
-  .tile {
-    background: linear-gradient(180deg, #f6f6f6, #f0f0f0);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(0, 0, 0, 0.025);
-  }
-  /* Flat pills: tab bars and the section-type chips. Grey fill, no shadow. */
-  .pill-flat {
-    background: rgba(118, 118, 128, 0.1);
-  }
-  :is(button, a).pill-flat:hover { background: rgba(118, 118, 128, 0.16); }
-  .thumb-flat {
     background: #fff;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.09);
   }
-  .backdrop-glass {
-    background: rgba(20, 20, 22, 0.28);
-    -webkit-backdrop-filter: blur(10px) saturate(120%);
-    backdrop-filter: blur(10px) saturate(120%);
+  .glass-chip:hover,
+  :is(button, a).glass:hover { background: #f6f6f6; }
+  .glass-thick { background: #fff; }
+  .glass-dark { color: #fff; background: rgba(20, 20, 20, 0.86); }
+  .glass-bar { background: #fff; }
+  .glass-well { background: oklch(0 0 0 / 0.063); }
+  .btn-ink { background: oklch(0.15 0 0); }
+  .btn-ink:hover { background: oklch(0.25 0 0); }
+  .tile { background: #f4f4f4; }
+  .pill-flat { background: oklch(0 0 0 / 0.063); }
+  :is(button, a).pill-flat:hover { background: oklch(0 0 0 / 0.1); }
+  .thumb-flat { background: #fff; }
+  .backdrop-glass { background: rgba(0, 0, 0, 0.32); }
+
+  /* recent.design pills: 28px, grey with grey text; black with white text when active. */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+    border-radius: 9999px; white-space: nowrap; font-size: 13px; line-height: 1;
+    background: oklch(0 0 0 / 0.063); color: oklch(0 0 0 / 0.486);
+    transition: background-color .15s, color .15s;
   }
+  :is(button, a).pill:hover { color: oklch(0.15 0 0); }
+  .pill[data-active="true"] { background: oklch(0.15 0 0); color: #fff; }
+  /* White outlined pill (sort menu, secondary actions). */
+  .pill-outline {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+    border-radius: 9999px; white-space: nowrap; font-size: 13px; background: #fff; color: oklch(0.15 0 0);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  }
+  :is(button, a).pill-outline:hover { background: #f6f6f6; }
+  .text-grey { color: oklch(0 0 0 / 0.486); }
+  .hairline { border-color: rgba(0, 0, 0, 0.08); }
+  /* Grid cards: 8px corners, a hairline so light images keep an edge. */
+  .card-flat { border-radius: 8px; overflow: hidden; background: #f3f3f3; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
+  .card-flat > img, .card-flat > video { border-radius: 8px; }
+  .stage { background: #efefef; }
 }

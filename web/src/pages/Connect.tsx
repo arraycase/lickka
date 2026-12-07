@@ -21,10 +21,10 @@ export default function ConnectPage() {
     ["library_overview", "What is in the library: counts per pattern, element, flow type, category"],
   ];
   return (
-    <div className="mx-auto max-w-3xl space-y-10 pb-24 pt-10">
+    <div className="max-w-3xl space-y-10 pb-24 pt-[21px]">
       <div>
-        <h1 className="text-[32px] font-semibold tracking-[-0.025em]">Connect agents</h1>
-        <p className="mt-2 text-[15px] leading-relaxed text-muted">
+        <h1 className="text-[16px] font-medium ">Connect agents</h1>
+        <p className="text-grey mt-1 text-[13px] leading-relaxed">
           The library is an MCP server at <code className="glass-well rounded-md px-1.5 py-0.5 text-ink">{url}</code>. Claude and other agents can
           search it, look at the screens, read exact specs and save references.
           {auth ? " It requires your API token." : " No token is required in local mode."}

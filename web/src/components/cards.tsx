@@ -5,6 +5,7 @@ import { copyImage, useApi, useInView, usePaged } from "../hooks";
 import { useModal } from "../modal";
 import { label } from "../taxonomy";
 import { ArrowRight, CopyIcon } from "./icons";
+import { ItemMasonry } from "./masonry";
 import { SaveMenu } from "./SaveMenu";
 import { AppIcon, Tag, cx, toast } from "./ui";
 
@@ -139,29 +140,15 @@ export function ScreenCard({
   );
 }
 
-/** Column count follows the screen shape, like Mobbin: many phones per row, fewer desktops. */
-export function ScreenGrid({ items, device, showApp = true }: { items: Item[]; device?: "phone" | "desktop" | "auto"; showApp?: boolean }) {
-  const ids = items.map((i) => i.id);
+/** Screens in recent.design's masonry: each keeps its shape, long pages are cropped from the top. */
+export function ScreenGrid({ items, device }: { items: Item[]; device?: "phone" | "desktop" | "auto"; showApp?: boolean }) {
   const mode =
     device && device !== "auto"
       ? device
       : items.filter((i) => frameOf(i).device === "desktop" || frameOf(i).device === "free").length > items.length / 2
         ? "desktop"
         : "phone";
-  return (
-    <div
-      className={cx(
-        "grid gap-x-5 gap-y-8",
-        mode === "phone"
-          ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6"
-          : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-      )}
-    >
-      {items.map((i) => (
-        <ScreenCard key={i.id} item={i} list={ids} showApp={showApp} />
-      ))}
-    </div>
-  );
+  return <ItemMasonry items={items} min={mode === "desktop" ? 300 : 200} />;
 }
 
 /* ------------------------------------------------------------ UI elements */

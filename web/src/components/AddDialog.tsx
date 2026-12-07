@@ -210,7 +210,7 @@ const PLATFORM_OPTIONS = [
   { value: "ios", label: "iOS" },
   { value: "android", label: "Android" },
   { value: "web", label: "Web" },
-  { value: "unknown", label: "Other" },
+  { value: "unknown", label: "Art & other" },
 ];
 
 function ImageForm({ onDone }: { onDone: () => void }) {
@@ -295,7 +295,12 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
   const existing = apps?.apps.find((a) => a.name.toLowerCase() === name.trim().toLowerCase() && a.platform === platform);
 
   const add = (list: FileList | File[]) =>
-    setFiles((p) => [...p, ...Array.from(list).filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|heic|avif)$/i.test(f.name))]);
+    setFiles((p) => [
+      ...p,
+      ...Array.from(list).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(png|jpe?g|webp|heic|avif|mp4|mov|webm|m4v)$/i.test(f.name)),
+    ]);
+  const videoCount = files.filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(f.name)).length;
+  const noun = (n: number) => (videoCount === n ? (n === 1 ? "video" : "videos") : videoCount ? "files" : n === 1 ? "image" : "images");
 
   return (
     <form
@@ -315,7 +320,7 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
             if (flowType) fd.set("flowType", flowType);
           }
           await api("/api/uploads", { method: "POST", body: fd });
-          toast(`Uploading ${files.length} screenshot${files.length === 1 ? "" : "s"} — see Activity`);
+          toast(`Uploading ${files.length} ${noun(files.length)} — see Activity`);
           window.dispatchEvent(new Event("jobs-changed"));
           onDone();
         } finally {
@@ -336,10 +341,10 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
           drag ? "border-ink bg-surface" : "border-line-2 hover:bg-hover",
         )}
       >
-        <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => e.target.files && add(e.target.files)} />
+        <input type="file" multiple accept="image/*,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => e.target.files && add(e.target.files)} />
         <ImageIcon className="text-muted" />
-        <div className="text-[14px] font-medium">{files.length ? `${files.length} screenshot${files.length === 1 ? "" : "s"} selected` : "Drop screenshots or click to choose"}</div>
-        <div className="text-xs text-muted">PNG, JPG, WebP — device screenshots keep exact sizes (@2x/@3x detected)</div>
+        <div className="text-[14px] font-medium">{files.length ? `${files.length} ${noun(files.length)} selected` : "Drop screenshots, illustrations or videos"}</div>
+        <div className="text-xs text-muted">PNG, JPG, WebP, MP4, MOV, WebM — device screenshots keep exact sizes (@2x/@3x detected)</div>
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -399,7 +404,7 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
       )}
       <div className="flex justify-end">
         <Button variant="primary" size="lg" disabled={!files.length || busy || (asFlow && !flowName.trim())}>
-          Upload {files.length > 0 ? files.length : ""} screenshot{files.length === 1 ? "" : "s"}
+          Upload {files.length > 0 ? `${files.length} ${noun(files.length)}` : ""}
         </Button>
       </div>
     </form>

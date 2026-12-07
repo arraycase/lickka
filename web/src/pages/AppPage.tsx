@@ -65,7 +65,7 @@ export default function AppPage() {
   return (
     <div className="pb-24">
       {/* ------------------------------------------------------ header */}
-      <div className="pt-8">
+      <div className="pt-[21px]">
         <div className="mb-6 flex items-center gap-1.5 text-[13px] text-muted">
           <Link to={sectionBase} className="hover:text-ink">
             {isWeb ? "Sites" : "Apps"}
@@ -82,10 +82,10 @@ export default function AppPage() {
           <span className="text-ink">{app.name}</span>
         </div>
         <div className="flex flex-wrap items-start gap-6">
-          <AppIcon url={app.iconUrl} name={app.name} size={84} />
+          <AppIcon url={app.iconUrl} name={app.name} size={56} />
           <div className="min-w-0 flex-1">
-            <h1 className="text-[32px] font-semibold leading-tight tracking-[-0.025em]">{app.name}</h1>
-            {app.tagline && <p className="mt-1 max-w-2xl text-[15px] text-muted">{app.tagline}</p>}
+            <h1 className="text-[16px] font-medium leading-tight ">{app.name}</h1>
+            {app.tagline && <p className="text-grey mt-0.5 max-w-2xl text-[13px]">{app.tagline}</p>}
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               {app.category && <Tag onClick={() => navigate(`${sectionBase}?category=${encodeURIComponent(app.category!)}`)}>{app.category}</Tag>}
               <Tag>{PLATFORM_LABEL[app.platform] ?? app.platform}</Tag>
@@ -136,8 +136,8 @@ export default function AppPage() {
       </div>
 
       {/* ------------------------------------------------------ tabs */}
-      <div className="glass-bar sticky top-16 z-20 -mx-4 mt-8 px-4 sm:-mx-8 sm:px-8">
-        <div className="no-scrollbar flex h-16 items-center gap-3 overflow-x-auto [&>*]:shrink-0">
+      <div className="sticky top-[60px] z-20 mt-6 bg-white lg:top-0">
+        <div className="no-scrollbar flex h-[44px] items-center gap-3 overflow-x-auto [&>*]:shrink-0">
           <Tabs
             value={tab}
             onChange={(t) => navigate(`/app/${app.id}${t === "screens" ? "" : "/" + t}${version ? `?version=${version}` : ""}`)}
@@ -233,7 +233,7 @@ function AppScreens({ appId, version, device, onFlowCreated }: { appId: string; 
   return (
     <>
       <div className="mb-5 flex items-center justify-between">
-        <div className="text-[13px] text-muted">{paged.total} screens</div>
+        <div className="text-[13px] text-muted">{paged.total} {paged.total === 1 ? "screen" : "screens"}</div>
         {!selecting ? (
           <Button size="sm" onClick={() => setSelecting(true)}>
             <FlowIcon size={16} /> Create flow
