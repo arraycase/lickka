@@ -46,25 +46,10 @@ async function open(): Promise<DB> {
   return drizzle(client, { schema }) as unknown as DB;
 }
 
-/**
- * Creates the pgvector extension and applies pending SQL migrations from ./drizzle.
- * On Netlify Database the deploy applies netlify/database/migrations instead, so this only
- * checks that the schema is there.
- */
+/** Creates the pgvector extension and applies pending SQL migrations from ./drizzle. */
 export async function migrate(): Promise<void> {
   const db = await getDb();
   const { sql } = await import("drizzle-orm");
-  if (config.netlifyDb) {
-    const res = (await db.execute(sql`SELECT to_regclass('public.items') AS t`)) as unknown as
-      | { rows?: Array<{ t: string | null }> }
-      | Array<{ t: string | null }>;
-    const row = Array.isArray(res) ? res[0] : res.rows?.[0];
-    if (!row?.t)
-      throw new Error(
-        "Netlify Database has no tables yet. Deploy the site once: Netlify applies netlify/database/migrations on deploy.",
-      );
-    return;
-  }
   await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
   if (config.databaseUrl) {
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");

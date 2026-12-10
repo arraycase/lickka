@@ -6,12 +6,7 @@ const env = process.env;
 /** Central configuration, read from environment variables (see .env.example). */
 export const config = {
   /** Postgres connection string. When empty, an embedded PGlite database is used (local mode). */
-  databaseUrl: env.DATABASE_URL || env.NETLIFY_DB_URL || env.NETLIFY_DATABASE_URL || "",
-  /**
-   * True when the database is Netlify Database (NETLIFY_DB_URL). Netlify applies the SQL files in
-   * netlify/database/migrations on deploy, so this app must not run its own migrator against it.
-   */
-  netlifyDb: !env.DATABASE_URL && !!env.NETLIFY_DB_URL,
+  databaseUrl: env.DATABASE_URL || env.NETLIFY_DATABASE_URL || "",
   /** Folder for local data: embedded database + image files. */
   dataDir: path.resolve(env.DATA_DIR ?? "./data"),
 
@@ -54,7 +49,7 @@ export const config = {
 
   worker: {
     /** Run the job worker inside the server process (local mode default). */
-    embedded: (env.EMBEDDED_WORKER ?? (env.DATABASE_URL || env.NETLIFY_DB_URL || env.NETLIFY_DATABASE_URL ? "false" : "true")) === "true",
+    embedded: (env.EMBEDDED_WORKER ?? (env.DATABASE_URL || env.NETLIFY_DATABASE_URL ? "false" : "true")) === "true",
     pollMs: Number(env.WORKER_POLL_MS ?? 2000),
     concurrency: Number(env.WORKER_CONCURRENCY ?? 2),
     /** Optional path to a Chromium binary for Playwright. */

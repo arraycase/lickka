@@ -13,8 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "browsers": "playwright install --with-deps chromium",
-    "db:sync-netlify": "tsx scripts/sync-netlify-migrations.ts"
+    "browsers": "playwright install --with-deps chromium"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -24,7 +23,6 @@
     "@hono/node-server": "^2.1.11",
     "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@netlify/database": "^2.0.4",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
