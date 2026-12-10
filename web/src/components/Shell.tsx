@@ -5,14 +5,11 @@ import { useApi } from "../hooks";
 import { ActivityIcon, CloseIcon, PlusIcon, SearchIcon } from "./icons";
 import { cx } from "./ui";
 
-/** Our mark: a black block with a cut corner. Our own, not recent.design's. */
+/** Our mark: the purple lips. Source in brand/, sizes made by scripts/make-logo.ts. */
 export function Logo({ className }: { className?: string }) {
   return (
     <Link to="/" aria-label="Library home" className={cx("inline-flex items-center", className)}>
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
-        <path d="M2 2h14v11H2z M2 15h24v11H2z M18 2h8v11h-8z" fill="#0b0b0b" />
-        <circle cx="22" cy="7.5" r="3" fill="#fff" />
-      </svg>
+      <img src="/logo.png" alt="" width={32} height={32} className="h-8 w-8 select-none" draggable={false} />
     </Link>
   );
 }
