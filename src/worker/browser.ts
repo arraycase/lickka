@@ -102,6 +102,33 @@ export async function newContext(
   return ctx;
 }
 
+/** True for errors thrown because the page navigated while a script was running in it. */
+export function isNavigationError(err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /Execution context was destroyed|navigation|Target page, context or browser has been closed|frame was detached/i.test(msg);
+}
+
+/**
+ * Waits until the main frame has not navigated for `quietMs`. Some sites (apple.com) load, then
+ * redirect themselves by script (e.g. to a regional page) a second or two later.
+ */
+export async function waitForStableUrl(page: Page, quietMs = 1500, maxMs = 10_000) {
+  let last = Date.now();
+  const onNav = (f: { parentFrame(): unknown }) => {
+    if (!f.parentFrame()) last = Date.now();
+  };
+  page.on("framenavigated", onNav);
+  try {
+    const start = Date.now();
+    while (Date.now() - last < quietMs && Date.now() - start < maxMs) await page.waitForTimeout(250);
+    await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => {});
+    if (Date.now() - start > quietMs + 50)
+      await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+  } finally {
+    page.off("framenavigated", onNav);
+  }
+}
+
 const CONSENT_TEXT =
   /^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|i accept|got it|ok(ay)?|continue|accept & close|consent|alle akzeptieren|tout accepter|aceptar( todo)?)$/i;
 
@@ -112,7 +139,17 @@ export async function dismissOverlays(page: Page) {
       const buttons = frame.getByRole("button", { name: CONSENT_TEXT });
       const count = await buttons.count();
       for (let i = 0; i < Math.min(count, 2); i++) {
-        await buttons.nth(i).click({ timeout: 1500 }).catch(() => {});
+        const button = buttons.nth(i);
+        // A link styled as a button navigates away (apple.com's region banner "Continue" goes
+        // to another country's site): consent buttons never do, so leave links alone.
+        const isLink = await button
+          .evaluate((el) => {
+            const href = el.closest("a[href]")?.getAttribute("href")?.trim() ?? "";
+            return href !== "" && !href.startsWith("#") && !/^javascript:/i.test(href);
+          })
+          .catch(() => true);
+        if (isLink) continue;
+        await button.click({ timeout: 1500 }).catch(() => {});
       }
     } catch {
       /* frame detached */

@@ -8,6 +8,8 @@ import {
   dismissOverlays,
   extractPage,
   FREEZE_CSS,
+  isNavigationError,
+  waitForStableUrl,
   newContext,
   pinFixedElements,
   VIEWPORTS,
@@ -55,13 +57,28 @@ export async function captureWebsite(
         const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
         if (res && res.status() >= 400) throw new Error(`HTTP ${res.status()} for ${url}`);
         await page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => {});
-        await dismissOverlays(page);
-        await autoScroll(page, maxHeight);
-        await page.addStyleTag({ content: FREEZE_CSS }).catch(() => {});
-        await pinFixedElements(page);
-        await page.waitForTimeout(400);
 
-        const extract = await extractPage(page, { maxHeight, maxComponents: p.extractComponents === false ? 0 : 60 });
+        // A page that redirects itself after loading destroys the scripts running in it:
+        // wait for the URL to settle, and start the preparation over if it moves again.
+        let extract!: Awaited<ReturnType<typeof extractPage>>;
+        for (let attempt = 1; ; attempt++) {
+          const urlBefore = page.url();
+          try {
+            await waitForStableUrl(page);
+            await dismissOverlays(page);
+            await autoScroll(page, maxHeight);
+            await page.addStyleTag({ content: FREEZE_CSS }).catch(() => {});
+            await pinFixedElements(page);
+            await page.waitForTimeout(400);
+            extract = await extractPage(page, { maxHeight, maxComponents: p.extractComponents === false ? 0 : 60 });
+            if (!extract?.url) throw new Error("navigation: page changed while it was read");
+            break;
+          } catch (err) {
+            const navigated = isNavigationError(err) || page.url() !== urlBefore;
+            if (attempt >= 3 || !navigated) throw err;
+            await progress(`Page navigated during capture, retrying (${vp}, ${scheme})`);
+          }
+        }
         // At least one full viewport: a short page still shows the whole device screen.
         const pageHeight = Math.min(Math.max(extract.docHeight, VIEWPORTS[vp].viewport.height), maxHeight);
         // Clip to the device width (what the device shows), even if content overflows sideways.
