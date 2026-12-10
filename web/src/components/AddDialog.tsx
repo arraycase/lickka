@@ -329,6 +329,7 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
       }}
     >
       <label
+        data-dropzone
         onDragOver={(e) => (e.preventDefault(), setDrag(true))}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => {

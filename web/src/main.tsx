@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
 import { setToken } from "./api";
 import { AddDialog } from "./components/AddDialog";
+import { GlobalDrop } from "./components/GlobalDrop";
 import { ItemModal } from "./components/ItemModal";
 import { SearchPalette } from "./components/SearchPalette";
 import { MobileBar, Sidebar } from "./components/Shell";
@@ -63,6 +64,7 @@ function Layout() {
           <ItemModal />
           <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
           <AddDialog open={addOpen} onClose={() => setAddOpen(false)} />
+          <GlobalDrop />
           <TokenDialog open={needsToken} onDone={() => (setNeedsToken(false), location.reload())} />
           <ToastHost />
         </div>
