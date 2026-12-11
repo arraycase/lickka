@@ -69,7 +69,7 @@ async function main() {
           cmd === "capture"
             ? await enqueue("capture_website", {
                 url,
-                viewports: flags.get("viewports")?.split(",") as never,
+                viewports: flags.get("viewports")?.split(/[\s,]+/).filter(Boolean) as never,
                 colorScheme: flags.get("scheme") as never,
                 extractComponents: flags.get("ui-elements") === "true",
               })

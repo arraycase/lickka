@@ -24,9 +24,12 @@ try {
     if ((Test-Path $log) -and (Get-Item $log).Length -gt 10MB) {
       Move-Item $log (Join-Path $logs "worker.old.log") -Force
     }
+    # Pick up PATH changes (e.g. ffmpeg installed after the service started).
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
     Write-Log "starting worker"
     $p = Start-Process -FilePath "node" -ArgumentList "`"$tsx`" src/cli.ts worker" -WorkingDirectory $root `
       -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $logs "worker.out.tmp") -RedirectStandardError (Join-Path $logs "worker.err.tmp")
+    $null = $p.Handle   # without this, ExitCode is empty once the process ends
     # Copy the worker's output into the log as it comes.
     $outPos = 0; $errPos = 0
     while (-not $p.HasExited) {
@@ -48,11 +51,11 @@ try {
       if ($lines.Count -gt $pair[1]) { Add-Content -Path $log -Value $lines[$pair[1]..($lines.Count - 1)] -Encoding utf8 }
     }
     Write-Log "worker exited with code $($p.ExitCode)"
-    if ($p.ExitCode -eq 0) { break }   # stopped on purpose
+    if ($p.ExitCode -eq 0 -or (Test-Path $stopFile)) { break }   # stopped on purpose
     Write-Log "restarting in 15 seconds"
     Start-Sleep -Seconds 15
   }
 } finally {
-  Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+  Remove-Item $pidFile, $stopFile -Force -ErrorAction SilentlyContinue
   Write-Log "service stopped"
 }
