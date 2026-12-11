@@ -66,7 +66,16 @@ export async function enqueue(type: JobType, payload: object): Promise<string> {
   const db = await getDb();
   const id = newId("job");
   await db.insert(jobs).values({ id, type, payload: payload as Record<string, unknown> });
+  for (const wake of jobListeners) wake();
   return id;
+}
+
+/* A worker in this same process (local mode, or jobs a running job queues itself, like enrich)
+ * hears about new jobs at once instead of waiting for its next poll. */
+const jobListeners = new Set<() => void>();
+export function onJobQueued(listener: () => void) {
+  jobListeners.add(listener);
+  return () => void jobListeners.delete(listener);
 }
 
 /** Atomically claims the oldest queued job (safe with several workers). */

@@ -69,7 +69,15 @@ export const config = {
   worker: {
     /** Run the job worker inside the server process (local mode default). */
     embedded: (env.EMBEDDED_WORKER ?? (env.DATABASE_URL || env.NETLIFY_DATABASE_URL ? "false" : "true")) === "true",
+    /** How often to check for jobs while busy, and for a while after the last job. */
     pollMs: Number(env.WORKER_POLL_MS ?? 2000),
+    /** Keep checking at pollMs for this long after the last job (people often add things in bursts). */
+    idleAfterMs: Number(env.WORKER_IDLE_AFTER_MS ?? 2 * 60_000),
+    /**
+     * Longest gap between checks once idle. Over 5 minutes lets Neon's free compute scale to zero
+     * between checks, so an idle worker no longer keeps the database awake (and using its hours).
+     */
+    idleMaxMs: Number(env.WORKER_IDLE_MAX_MS ?? 6 * 60_000),
     concurrency: Number(env.WORKER_CONCURRENCY ?? 2),
     /** Optional path to a Chromium binary for Playwright. */
     chromiumPath: env.CHROMIUM_PATH || undefined,

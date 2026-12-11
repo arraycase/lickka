@@ -4,6 +4,7 @@ import { getDb } from "../db/client.js";
 import { flowSteps, type Job } from "../db/schema.js";
 import {
   claimNext,
+  onJobQueued,
   completeJob,
   enqueue,
   failJob,
@@ -104,11 +105,38 @@ export function startWorker(opts: { concurrency?: number; pollMs?: number; log?:
   const workerId = `${os.hostname()}-${process.pid}`;
   const concurrency = opts.concurrency ?? config.worker.concurrency;
   const pollMs = opts.pollMs ?? config.worker.pollMs;
+  const { idleAfterMs, idleMaxMs } = config.worker;
   let stopped = false;
   const running = new Set<Promise<void>>();
 
+  /* ---- Idle back-off.
+   * Busy, or within idleAfterMs of the last job: every slot checks every pollMs.
+   * Idle: only slot 0 checks, and the gap grows with idle time (half of it) up to idleMaxMs,
+   * so the database can sleep. Finding a job wakes every slot at once. */
+  let busy = 0;
+  let lastWorkAt = Date.now();
+  let announcedIdle = false;
+  const sleepers = new Set<() => void>();
+  const wakeAll = () => [...sleepers].forEach((w) => w());
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => (clearTimeout(t), sleepers.delete(done), resolve());
+      const t = setTimeout(done, ms);
+      sleepers.add(done);
+    });
+  const active = () => busy > 0 || Date.now() - lastWorkAt < idleAfterMs;
+  const idleDelay = () => Math.min(idleMaxMs, Math.max(pollMs, (Date.now() - lastWorkAt) / 2));
+  const offQueued = onJobQueued(() => {
+    lastWorkAt = Date.now();
+    wakeAll();
+  });
+
   const loop = async (slot: number) => {
     while (!stopped) {
+      if (slot > 0 && !active()) {
+        await sleep(idleMaxMs);
+        continue;
+      }
       let job: Job | null = null;
       try {
         job = await claimNext(workerId);
@@ -116,9 +144,21 @@ export function startWorker(opts: { concurrency?: number; pollMs?: number; log?:
         console.error("[worker] claim failed:", (e as Error).message);
       }
       if (!job) {
-        await new Promise((r) => setTimeout(r, pollMs));
+        if (active()) {
+          await sleep(pollMs);
+        } else {
+          if (!announcedIdle && opts.log !== false) {
+            console.log(`[worker] queue empty: checking less often (up to every ${Math.round(idleMaxMs / 60_000)} min) so the database can sleep`);
+          }
+          announcedIdle = true;
+          await sleep(idleDelay());
+        }
         continue;
       }
+      busy++;
+      lastWorkAt = Date.now();
+      announcedIdle = false;
+      wakeAll(); // there may be more queued: let the other slots look now
       const started = Date.now();
       if (opts.log !== false) console.log(`[worker ${slot}] ▶ ${job.type} ${job.id} ${JSON.stringify(job.payload).slice(0, 120)}`);
       try {
@@ -128,6 +168,9 @@ export function startWorker(opts: { concurrency?: number; pollMs?: number; log?:
       } catch (e) {
         console.error(`[worker ${slot}] ✗ ${job.id}:`, (e as Error).message);
         await failJob(job, e, !isPermanent(e)).catch(() => {});
+      } finally {
+        busy--;
+        lastWorkAt = Date.now();
       }
     }
   };
@@ -141,6 +184,8 @@ export function startWorker(opts: { concurrency?: number; pollMs?: number; log?:
 
   return async () => {
     stopped = true;
+    offQueued();
+    wakeAll();
     await Promise.all(running);
     await closeBrowser();
   };
