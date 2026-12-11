@@ -5,6 +5,8 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  # Never ship local secrets inside a function bundle (CLI deploys run from this folder).
+  included_files = ["!.env", "!.env.*"]
 
 # Single-page app: every other path serves the web app.
 [[redirects]]
