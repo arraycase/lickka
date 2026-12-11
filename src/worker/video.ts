@@ -58,7 +58,7 @@ export async function toMp4(
     // Never past the frame's edges, and even sizes for H.264.
     filters.push(`crop='min(${even(c.w)},iw)':'min(${even(c.h)},ih-${even(c.y)})':${even(c.x)}:${even(c.y)}`);
   }
-  filters.push(`scale='min(${opts.maxWidth ?? 1920},iw)':-2:flags=lanczos`);
+  filters.push(`scale='trunc(min(${opts.maxWidth ?? 1920},iw)/2)*2':-2:flags=lanczos`);
   if (opts.fps) filters.push(`fps=${opts.fps}`);
   args.push(
     "-vf", filters.join(","),
@@ -90,7 +90,7 @@ export async function framesToMp4(frames: Frame[], end: number, output: string, 
       [
         "-y", "-hide_banner", "-loglevel", "error",
         "-f", "concat", "-safe", "0", "-i", list, "-an",
-        "-vf", `fps=30,scale='min(${opts.maxWidth ?? 2880},iw)':-2:flags=lanczos,format=yuv420p`,
+        "-vf", `fps=30,scale='trunc(min(${opts.maxWidth ?? 2880},iw)/2)*2':-2:flags=lanczos,format=yuv420p`,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", String(opts.crf ?? 20),
         "-movflags", "+faststart",
         output,

@@ -71,6 +71,20 @@ interface Clip {
 
 type Section = { id: string; bbox: Bbox; type: string | null; title: string | null };
 
+const pageKey = (u: string | null | undefined) => (u ?? "").replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+
+/** Which of these canonical section ids sit on a screen of the same page URL. */
+async function sectionsFromSamePage(pageUrl: string | null, canonicalIds: string[]): Promise<Set<string>> {
+  if (!canonicalIds.length || !pageUrl) return new Set();
+  const db = await getDb();
+  const canon = await db.select({ id: items.id, parentId: items.parentId }).from(items).where(inArray(items.id, canonicalIds));
+  const parentIds = [...new Set(canon.map((c) => c.parentId).filter((x): x is string => !!x))];
+  if (!parentIds.length) return new Set();
+  const parents = await db.select({ id: items.id, pageUrl: items.pageUrl }).from(items).where(inArray(items.id, parentIds));
+  const same = new Set(parents.filter((x) => pageKey(x.pageUrl) === pageKey(pageUrl)).map((x) => x.id));
+  return new Set(canon.filter((c) => c.parentId && same.has(c.parentId)).map((c) => c.id));
+}
+
 export async function recordWebsite(
   p: RecordWebsitePayload,
   progress: (msg: string) => Promise<void> = async () => {},
@@ -90,15 +104,17 @@ export async function recordWebsite(
     const v = VIEWPORTS[vp];
     const [source] = screen.sourceId ? await db.select({ name: sources.name }).from(sources).where(eq(sources.id, screen.sourceId)) : [];
     const site = source?.name || new URL(p.url).hostname.replace(/^www\./, "");
-    const sections: Section[] = (
-      await db
-        .select({ id: items.id, bbox: items.bbox, type: items.type, title: items.title })
-        .from(items)
-        // Repeats of a section saved on another page (nav, footer…) are filmed there, not again.
-        .where(and(eq(items.parentId, screen.id), eq(items.kind, "section"), isNull(items.duplicateOf)))
-        .orderBy(asc(items.position))
-    )
-      .filter((s): s is Section => !!s.bbox && s.bbox.h >= 40)
+    const rows = await db
+      .select({ id: items.id, bbox: items.bbox, type: items.type, title: items.title, duplicateOf: items.duplicateOf })
+      .from(items)
+      .where(and(eq(items.parentId, screen.id), eq(items.kind, "section")))
+      .orderBy(asc(items.position));
+    // Repeats of a section saved on another page (nav, footer…) are filmed there, not again.
+    // A repeat from an earlier capture of this same page is filmed: it is this page's own section.
+    const samePage = await sectionsFromSamePage(screen.pageUrl, rows.map((r) => r.duplicateOf).filter((d): d is string => !!d));
+    const sections: Section[] = rows
+      .filter((s) => !s.duplicateOf || samePage.has(s.duplicateOf))
+      .filter((s): s is typeof s & Section => !!s.bbox && s.bbox.h >= 40)
       .sort((a, b) => a.bbox.y - b.bbox.y);
 
     const dir = await tempDir();
