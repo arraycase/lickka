@@ -36,6 +36,8 @@
     Array.from(el.children).filter((c) => {
       if (!isVisible(c)) return false;
       const r = rectOf(c);
+      // Fixed/sticky overlays (cookie banners, modals) are not page sections; fixed nav bars are.
+      if (styleOf(c).position === "fixed" && r.h > 200) return false;
       return r.h >= 24 && r.w >= vw * 0.5 && r.y < docH;
     });
 
@@ -49,24 +51,84 @@
     return cur;
   };
 
+  // Each section is { el, r }: r can differ from el's own box when blocks are merged or trimmed.
   const sections = [];
+  // A section heading is a visibly large one: small h2s inside product screenshots don't count.
+  const hasHeading = (el) =>
+    Array.from(el.querySelectorAll("h1,h2,h3,[role=heading]")).some(
+      (h) => isVisible(h) && parseFloat(styleOf(h).fontSize) >= 24,
+    );
   const visit = (el, depth) => {
     for (const child of blockKids(el)) {
       const r = rectOf(child);
-      const kids = blockKids(child);
+      // Look through wrappers that hold a single block (e.g. <main><div>…whole page…</div></main>).
+      const inner = findContainer(child);
+      const kids = blockKids(inner);
       const kidsH = kids.reduce((s, k) => s + rectOf(k).h, 0);
       const tag = child.tagName.toLowerCase();
+      const isFooter = tag === "footer" || child.getAttribute("role") === "contentinfo";
       const isLandmark = ["header", "footer", "nav", "section", "article", "aside"].includes(tag);
       const shouldSplit =
         depth < 5 &&
         kids.length >= 2 &&
         kidsH >= r.h * 0.6 &&
-        (tag === "main" || (!isLandmark && r.h > vh * 1.6) || (tag !== "section" && r.h > vh * 3));
-      if (shouldSplit) visit(child, depth + 1);
-      else sections.push(child);
+        (tag === "main" ||
+          (!isLandmark && r.h > vh * 1.6) ||
+          (tag !== "section" && !isFooter && r.h > vh * 3) ||
+          // Very tall block made of several headed parts: those parts are the sections.
+          (r.h > vh * 3 && kids.filter((k) => rectOf(k).h > vh * 0.4 && hasHeading(k)).length >= 2));
+      if (shouldSplit) {
+        visit(inner, depth + 1);
+        continue;
+      }
+      // A tall footer often opens with a call to action ("Get started today"): keep that as its own section.
+      if (isFooter && kids.length >= 2 && r.h > vh) {
+        const first = findContainer(kids[0]);
+        const fr = rectOf(kids[0]);
+        if (hasHeading(first) && first.querySelector("a,button") && fr.h < r.h * 0.6 && fr.y - r.y < 40) {
+          sections.push({ el: kids[0], r: fr });
+          const restY = fr.y + fr.h;
+          sections.push({ el: child, r: { x: r.x, y: restY, w: r.w, h: r.y + r.h - restY } });
+          continue;
+        }
+      }
+      sections.push({ el: child, r });
     }
   };
   visit(findContainer(document.body), 0);
+
+  // Merge neighbours into bigger, meaningful sections.
+  const union = (a, b) => {
+    const y = Math.min(a.y, b.y);
+    return { x: Math.min(a.x, b.x), y, w: Math.max(a.w, b.w), h: Math.max(a.y + a.h, b.y + b.h) - y };
+  };
+  sections.sort((a, b) => a.r.y - b.r.y);
+  const merged = [];
+  for (const s of sections) {
+    const prev = merged[merged.length - 1];
+    if (prev) {
+      // Thin bars stacked at the top (announcement bar + nav) form one header.
+      const topBars = prev.r.y + prev.r.h <= vh * 0.3 && prev.r.h < 140 && s.r.h < 140 && s.r.y < vh * 0.3;
+      // A block with no heading right after the hero (product shot, demo) belongs to the hero.
+      const heroBody =
+        !prev.heroJoined && !!prev.el.querySelector("h1") && hasHeading(prev.el) && !hasHeading(s.el) && prev.r.y < vh * 1.5;
+      if (topBars || heroBody) {
+        prev.r = union(prev.r, s.r);
+        if (heroBody) prev.heroJoined = true;
+        if (topBars && s.el.querySelector("nav")) prev.el = s.el; // classify the merged bar by its nav
+        continue;
+      }
+    }
+    // A short strip that is only a heading introduces the block below it: join them.
+    if (prev?.intro) {
+      prev.r = union(prev.r, s.r);
+      prev.el = s.el;
+      prev.intro = false;
+      continue;
+    }
+    const intro = s.r.h < 200 && hasHeading(s.el) && s.el.querySelectorAll("img,video,canvas,picture,a,button,input").length <= 1;
+    merged.push({ ...s, intro });
+  }
 
   /* ------------------------------------------------- section analysis */
   const toHex = (c) => {
@@ -227,13 +289,9 @@
   };
 
   // Drop slivers and invisible blocks, then classify what is left.
-  const kept = sections.filter((el) => {
-    const r = rectOf(el);
-    return r.h >= 32 && r.y < docH;
-  });
+  const kept = merged.filter(({ r }) => r.h >= 32 && r.y < docH);
   const sectionOut = [];
-  kept.forEach((el, index) => {
-    const r = rectOf(el);
+  kept.forEach(({ el, r }, index) => {
     const a = analyse(el, r, index, kept.length);
     sectionOut.push({
       x: 0,
