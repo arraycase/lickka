@@ -10,6 +10,7 @@ export interface CaptureWebsitePayload {
   viewports?: Array<"desktop" | "tablet" | "mobile">;
   colorScheme?: "light" | "dark" | "both";
   maxHeight?: number;
+  /** Also cut out UI elements (buttons, cards, inputs…). Off unless asked for. */
   extractComponents?: boolean;
   /** When this URL is one step of a flow: flow id per "viewport:scheme", and the step position. */
   flow?: { ids: Record<string, string>; position: number };

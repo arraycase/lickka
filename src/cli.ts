@@ -2,7 +2,7 @@
  * Command line:
  *   pnpm worker                         run the capture/enrichment worker (cloud mode)
  *   pnpm migrate                        apply database migrations
- *   pnpm cli capture <url...> [--viewports desktop,mobile] [--scheme light|dark|both]
+ *   pnpm cli capture <url...> [--viewports desktop,mobile] [--scheme light|dark|both] [--ui-elements true]
  *   pnpm cli image <url...> [--all] [--fidelity real-device|inspiration] [--platform ios|android|web]
  *   pnpm cli login <url>                open a browser window, log in, save the session for captures
  *   pnpm cli retag                      re-run tagging for untagged screens
@@ -58,6 +58,7 @@ async function main() {
                 url,
                 viewports: flags.get("viewports")?.split(",") as never,
                 colorScheme: flags.get("scheme") as never,
+                extractComponents: flags.get("ui-elements") === "true",
               })
             : await enqueue("import_image", {
                 url,

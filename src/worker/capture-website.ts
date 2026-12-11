@@ -70,7 +70,7 @@ export async function captureWebsite(
             await page.addStyleTag({ content: FREEZE_CSS }).catch(() => {});
             await pinFixedElements(page);
             await page.waitForTimeout(400);
-            extract = await extractPage(page, { maxHeight, maxComponents: p.extractComponents === false ? 0 : 60 });
+            extract = await extractPage(page, { maxHeight, maxComponents: p.extractComponents === true ? 60 : 0 });
             if (!extract?.url) throw new Error("navigation: page changed while it was read");
             break;
           } catch (err) {

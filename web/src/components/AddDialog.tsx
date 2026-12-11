@@ -121,6 +121,7 @@ function WebsiteForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: 
   const [urls, setUrls] = useState(defaultApp?.platform === "web" && defaultApp.url ? defaultApp.url : "");
   const [viewports, setViewports] = useState<string[]>(["desktop", "mobile"]);
   const [scheme, setScheme] = useState<"light" | "dark" | "both">("light");
+  const [uiElements, setUiElements] = useState(false);
   const [asFlow, setAsFlow] = useState(false);
   const [flowName, setFlowName] = useState("");
   const [flowType, setFlowType] = useState("");
@@ -155,6 +156,7 @@ function WebsiteForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: 
               urls: list,
               viewports,
               colorScheme: scheme,
+              uiElements,
               ...(asFlow && flowName.trim() ? { flowName: flowName.trim(), flowType: flowType || undefined } : {}),
             }),
           });
@@ -229,6 +231,15 @@ function WebsiteForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: 
         </div>
       </div>
       <div className="text-xs text-muted">Desktop 1440 pt @1x · iPad Pro 11 @2x · iPhone 15 Pro 393 pt @3x</div>
+      <label className="flex cursor-pointer items-start gap-2.5 text-[13px]">
+        <input type="checkbox" checked={uiElements} onChange={(e) => setUiElements(e.target.checked)} className="mt-0.5 h-4 w-4 accent-black" aria-describedby="add-ui-elements-hint" />
+        <span>
+          Also cut out UI elements
+          <span id="add-ui-elements-hint" className="block text-xs text-muted">
+            Buttons, cards, inputs and other components, each saved on its own. Page sections are always saved.
+          </span>
+        </span>
+      </label>
       {list.length > 1 && (
         <FlowFields
           on={asFlow}

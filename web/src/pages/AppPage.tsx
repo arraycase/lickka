@@ -359,7 +359,7 @@ function AppElements({ appId, version, device, type, kind }: { appId: string; ve
   );
   const sentinel = useInView(paged.more);
   if (!paged.rows.length && paged.loading) return <GridSkeleton kind="card" n={6} />;
-  if (!paged.rows.length) return <Empty title="No UI elements">Captured websites get sections and components automatically; screenshots get them when Claude tagging is on.</Empty>;
+  if (!paged.rows.length) return <Empty title="No UI elements">To get UI elements from a website, tick “Also cut out UI elements” when you add it. Screenshots get them when Claude tagging is on.</Empty>;
   return (
     <>
       <ElementGrid items={paged.rows} showApp={false} />

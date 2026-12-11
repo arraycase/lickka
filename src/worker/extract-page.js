@@ -342,6 +342,7 @@
   const chosen = [];
   const seen = new Map();
   for (const c of candidates) {
+    if (chosen.length >= (opts.maxComponents ?? 60)) break;
     if (chosen.some((o) => o.type === c.type && (o.el.contains(c.el) || c.el.contains(o.el)))) continue;
     const st = pickStyles(c.el);
     const sig = [c.type, st.backgroundColor, st.color, st.borderRadius, st.fontSize, Math.round(c.r.w / 16), Math.round(c.r.h / 8)].join("|");
@@ -349,7 +350,6 @@
     if (n >= 2) continue;
     seen.set(sig, n + 1);
     chosen.push({ ...c, styles: st });
-    if (chosen.length >= (opts.maxComponents || 60)) break;
   }
   const components = chosen.map((c) => ({
     type: c.type,

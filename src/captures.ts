@@ -13,6 +13,8 @@ export interface CaptureRequest {
   /** Website only: save the URLs, in order, as a flow with this name (one flow per viewport/scheme). */
   flowName?: string;
   flowType?: string;
+  /** Website only: also cut out UI elements (buttons, cards, inputs…). Off by default. */
+  uiElements?: boolean;
 }
 
 /** Queues capture/import jobs for user-supplied URLs. */
@@ -47,6 +49,7 @@ export async function queueCaptures(body: CaptureRequest, max = 200) {
             url,
             viewports: body.viewports,
             colorScheme: body.colorScheme,
+            extractComponents: body.uiElements === true,
             ...(flowIds ? { flow: { ids: flowIds, position } } : {}),
           })
         : await enqueue("import_image", {

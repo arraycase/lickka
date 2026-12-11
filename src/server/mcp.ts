@@ -470,7 +470,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
     {
       title: "Capture new references",
       description:
-        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections, components and tokens; give flow_name to save several URLs, in order, as a flow. kind='image' imports the main image from an image page or direct image URL (Dribbble shot, Pinterest pin, Behance, any page). Returns job ids; poll with job_status.",
+        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections and tokens, plus UI elements only when ui_elements=true; give flow_name to save several URLs, in order, as a flow. kind='image' imports the main image from an image page or direct image URL (Dribbble shot, Pinterest pin, Behance, any page). Returns job ids; poll with job_status.",
       inputSchema: {
         urls: z.array(z.string()).describe("URLs to capture"),
         kind: z.enum(["website", "image"]),
@@ -481,6 +481,10 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
         all_images: z.boolean().optional().describe("kind=image: import every large image on the page"),
         fidelity: z.enum(FIDELITIES).optional().describe("kind=image: defaults to inspiration"),
         platform: z.enum(PLATFORMS).optional(),
+        ui_elements: z
+          .boolean()
+          .optional()
+          .describe("kind=website: also cut out UI elements (buttons, cards, inputs…). Off unless the user asks for them."),
       },
     },
     async (a) => {
@@ -495,6 +499,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
           allImages: a.all_images,
           fidelity: a.fidelity,
           platform: a.platform,
+          uiElements: a.ui_elements,
         },
         50,
       );
