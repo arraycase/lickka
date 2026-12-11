@@ -45,6 +45,19 @@ async function main() {
       };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);
+      // Graceful stop from outside (Windows has no SIGTERM): when this file appears, finish the
+      // jobs in hand, then exit. Used by scripts/worker-service.ps1 stop.
+      const stopFile = process.env.WORKER_STOP_FILE;
+      if (stopFile) {
+        const fsSync = await import("node:fs");
+        const timer = setInterval(() => {
+          if (!fsSync.existsSync(stopFile)) return;
+          clearInterval(timer);
+          fsSync.rmSync(stopFile, { force: true });
+          console.log("[worker] stop requested: finishing current jobs, then exiting");
+          void shutdown();
+        }, 2000);
+      }
       return;
     }
 
