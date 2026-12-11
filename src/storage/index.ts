@@ -69,6 +69,11 @@ class R2Storage implements Storage {
           region: "auto",
           endpoint: cfg.endpoint || `https://${cfg.accountId}.r2.cloudflarestorage.com`,
           credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+          // Any S3-compatible store works (R2, Google Cloud / Firebase Storage via
+          // R2_ENDPOINT=https://storage.googleapis.com). Google rejects the CRC checksum
+          // headers newer AWS SDKs add by default, so only send checksums when required.
+          requestChecksumCalculation: "WHEN_REQUIRED",
+          responseChecksumValidation: "WHEN_REQUIRED",
         }),
     );
   }
