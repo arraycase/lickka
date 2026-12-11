@@ -42,6 +42,10 @@ export interface ProcessUploadPayload {
   /** Add the screen to this flow at this position. */
   flowId?: string;
   position?: number;
+  /** Page the image was saved from (browser extension). */
+  pageUrl?: string;
+  /** Title to use instead of the file name. */
+  title?: string;
 }
 
 export interface EnrichPayload {

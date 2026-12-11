@@ -354,6 +354,10 @@ export function createApp(deps: AppDeps = {}) {
     const flowId = flowName
       ? await createFlow({ sourceId, name: flowName, type: form.get("flowType") ? String(form.get("flowType")) : null, platform })
       : undefined;
+    // Saved from the browser extension: remember the page it came from.
+    const rawPage = form.get("pageUrl") ? String(form.get("pageUrl")) : "";
+    const pageUrl = /^https?:\/\//i.test(rawPage) ? rawPage.slice(0, 2000) : undefined;
+    const title = form.get("title") ? String(form.get("title")).trim().slice(0, 200) || undefined : undefined;
     const storage = getStorage();
     const jobIds: string[] = [];
     for (const [position, f] of files.entries()) {
@@ -363,7 +367,7 @@ export function createApp(deps: AppDeps = {}) {
       const ext = (f.name.match(isVideo ? VIDEO_EXT : IMAGE_EXT)?.[1] ?? (isVideo ? "mp4" : "png")).toLowerCase();
       const key = `uploads/${newId("itm")}.${ext}`;
       await storage.put(key, Buffer.from(await f.arrayBuffer()), f.type || contentTypeFor(key));
-      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position }));
+      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position, pageUrl, title }));
     }
     return c.json({ sourceId, flowId, jobIds });
   });

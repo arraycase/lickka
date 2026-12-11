@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Settings · Save to Design Library</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options">
+    <main>
+      <header>
+        <img src="icons/48.png" alt="" width="40" height="40" />
+        <h1>Save to Design Library</h1>
+      </header>
+
+      <form id="form" novalidate>
+        <label for="server">Library address</label>
+        <input id="server" name="server" type="url" inputmode="url" autocomplete="url" required />
+        <p class="hint" id="server-hint">Where your library runs, for example https://lickka.netlify.app</p>
+
+        <label for="token">Access token</label>
+        <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-hint" required />
+        <p class="hint" id="token-hint">
+          The API_TOKEN set on the server. It stays in this browser and is only sent to your library.
+        </p>
+
+        <label class="check">
+          <input id="hover" type="checkbox" />
+          Show a Save button when I point at an image
+        </label>
+
+        <div class="row">
+          <button type="submit" class="btn primary">Save and test</button>
+          <p id="status" role="status" class="status"></p>
+        </div>
+      </form>
+
+      <section aria-labelledby="how">
+        <h2 id="how">Ways to save</h2>
+        <ul>
+          <li>Point at an image and press <strong>Save</strong>.</li>
+          <li>Right-click an image and choose <strong>Save image to Design Library</strong>.</li>
+          <li>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> (or the toolbar button) to pick from every image on the page, take a screenshot, or capture the whole page.</li>
+        </ul>
+        <p class="hint">Saved images are grouped by site and tagged automatically once your library's worker processes them.</p>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

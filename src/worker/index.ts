@@ -80,7 +80,8 @@ async function processUpload(p: ProcessUploadPayload) {
     platform: p.platform,
     fidelity: p.fidelity,
     scale: p.fidelity === "real-device" ? detectScale(info.width, p.platform) : 1,
-    title: p.filename.replace(/\.[a-z0-9]+$/i, ""),
+    title: p.title ?? p.filename.replace(/\.[a-z0-9]+$/i, ""),
+    pageUrl: p.pageUrl,
     status: "pending",
   });
   await storage.delete(p.key);
