@@ -1,10 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { subscribeVideosPaused, videosPaused } from "../a11y";
 import { Link } from "react-router";
 import { fileUrl, type Item } from "../api";
 import { useModal } from "../modal";
 import { label } from "../taxonomy";
 import { SaveMenu } from "./SaveMenu";
 import { AppIcon, cx } from "./ui";
+
+/** Name for a card's open button: what it is and where it is from. */
+export function itemName(item: Pick<Item, "title" | "type" | "kind" | "sourceName">) {
+  const what = item.title || (item.type ? label(item.type) : item.kind);
+  return item.sourceName && item.sourceName !== what ? `${what}, ${item.sourceName}` : what;
+}
 
 /** Shape a card is shown at (height / width): long pages are cropped from the top. */
 export function cardRatio(i: Item): number {
@@ -76,9 +83,15 @@ const ArrowUpRight = ({ size = 14 }: { size?: number }) => (
 /** Plays muted on a loop while on screen; a still poster otherwise. */
 export function AutoVideo({ src, poster, className, controls }: { src: string; poster?: string | null; className?: string; controls?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // "Pause videos" in the sidebar (and reduced motion) stops autoplay (WCAG 2.2.2).
+  const paused = useSyncExternalStore(subscribeVideosPaused, videosPaused);
   useEffect(() => {
     const v = ref.current;
     if (!v || controls) return;
+    if (paused) {
+      v.pause();
+      return;
+    }
     const io = new IntersectionObserver(
       ([e]) => {
         if (e.isIntersecting) v.play().catch(() => {});
@@ -88,7 +101,7 @@ export function AutoVideo({ src, poster, className, controls }: { src: string; p
     );
     io.observe(v);
     return () => io.disconnect();
-  }, [controls]);
+  }, [controls, paused]);
   return (
     <video
       ref={ref}
@@ -100,6 +113,7 @@ export function AutoVideo({ src, poster, className, controls }: { src: string; p
       preload={controls ? "auto" : "metadata"}
       autoPlay={controls}
       controls={controls}
+      aria-hidden={controls ? undefined : true}
       className={className}
     />
   );
@@ -132,20 +146,13 @@ export function MasonryCard({ item, list, badge }: { item: Item; list?: string[]
     ) : null);
   return (
     <div className="group relative">
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => modal.open(item.id, list)}
-        onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
-        className="card-flat relative block w-full cursor-pointer"
-        style={{ paddingBottom: `${ratio * 100}%` }}
-      >
+      <div className="card-flat relative block w-full" style={{ paddingBottom: `${ratio * 100}%` }}>
         {hasVideo ? (
           <AutoVideo src={item.videoUrl!} poster={item.thumbUrl} className="absolute inset-0 h-full w-full object-cover object-top" />
         ) : (
           <img
             src={fileUrl(item.thumbUrl)}
-            alt={item.title ?? ""}
+            alt=""
             loading="lazy"
             decoding="async"
             onLoad={() => setLoaded(true)}
@@ -153,19 +160,26 @@ export function MasonryCard({ item, list, badge }: { item: Item; list?: string[]
           />
         )}
         <span className="pointer-events-none absolute inset-0 rounded-[8px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]" />
+        <button
+          type="button"
+          onClick={() => modal.open(item.id, list)}
+          aria-label={`Open ${itemName(item)}`}
+          className="absolute inset-0 cursor-pointer rounded-[8px] focus-visible:outline-offset-[-3px]"
+        />
       </div>
       {corner && (
-        <span className="pointer-events-none absolute right-3 top-3 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-black/45 px-2 text-[12px] tabular-nums text-white backdrop-blur-sm">
+        <span aria-hidden className="pointer-events-none absolute right-3 top-3 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-black/45 px-2 text-[12px] tabular-nums text-white backdrop-blur-sm">
           {corner}
         </span>
       )}
-      <div className="absolute left-3 top-3 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="absolute left-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <SaveMenu itemId={item.id} variant="icon" />
       </div>
       {item.sourceName && (
         <Link
           to={`/app/${item.sourceId}`}
           title={item.sourceName}
+          aria-label={item.sourceName}
           className="absolute bottom-3 left-3 rounded-full ring-2 ring-white/80 transition-transform hover:scale-105"
         >
           <AppIcon url={item.sourceIconUrl} name={item.sourceName} size={26} className="!rounded-full" />
@@ -177,14 +191,17 @@ export function MasonryCard({ item, list, badge }: { item: Item; list?: string[]
           target="_blank"
           rel="noreferrer"
           title={`Open ${new URL(href).host}`}
+          aria-label={`Open ${new URL(href).host} in a new tab`}
           className="absolute bottom-3 right-3 grid h-[26px] w-[26px] place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/50 backdrop-blur-sm transition-colors hover:bg-black/70"
         >
           <ArrowUpRight />
         </a>
       ) : (
         <button
+          type="button"
           onClick={() => modal.open(item.id, list)}
-          aria-label="Open"
+          aria-hidden
+          tabIndex={-1}
           className="absolute bottom-3 right-3 grid h-[26px] w-[26px] place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/50 backdrop-blur-sm hover:bg-black/70"
         >
           <ArrowUpRight />

@@ -1,6 +1,6 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
 import { getToken, setToken } from "./api";
 import { useAuth } from "./auth";
 import { SignInScreen } from "./components/SignIn";
@@ -70,12 +70,18 @@ function Library() {
     <TaxonomyProvider>
       <ModalProvider>
         <div className="min-h-screen">
-          <MobileBar />
-          {/* recent.design frame: a fixed left column and the page beside it. */}
-          <aside className="fixed bottom-0 left-4 top-0 z-30 hidden w-[220px] overflow-y-auto lg:block">
-            <Sidebar />
-          </aside>
-          <main className="px-4 lg:ml-[252px] lg:pl-0">
+          <a href="#main" className="skip-link">
+            Skip to content
+          </a>
+          <div data-app-chrome="side">
+            <MobileBar />
+            {/* recent.design frame: a fixed left column and the page beside it. */}
+            <aside aria-label="Sidebar" className="fixed bottom-0 left-4 top-0 z-30 hidden w-[220px] overflow-y-auto lg:block">
+              <Sidebar />
+            </aside>
+          </div>
+          <main id="main" tabIndex={-1} data-app-chrome="page" className="px-4 focus:outline-none lg:ml-[252px] lg:pl-0">
+            <RouteAnnouncer />
             <Outlet />
           </main>
           <ItemModal />
@@ -90,10 +96,31 @@ function Library() {
   );
 }
 
+/**
+ * Client-side navigation resets nothing on its own: name the tab after the page's heading
+ * and move focus to the page, so screen readers start reading the new view (WCAG 2.4.2, 2.4.3).
+ */
+function RouteAnnouncer() {
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const h1 = document.querySelector("#main h1");
+      const name = h1?.querySelector(".font-medium")?.textContent?.trim() || h1?.textContent?.trim();
+      document.title = name ? `${name} · Design Library` : "Design Library";
+      if (first.current) return void (first.current = false);
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [pathname]);
+  return null;
+}
+
 function TokenDialog({ open, onDone, onCancel }: { open: boolean; onDone: () => void; onCancel?: () => void }) {
   const [value, setValue] = useState("");
+  const id = useId();
   return (
-    <Dialog open={open} onClose={onCancel ?? (() => {})} width={420}>
+    <Dialog open={open} onClose={onCancel ?? (() => {})} width={420} labelledBy={`${id}-title`}>
       <form
         className="space-y-4 p-7"
         onSubmit={(e) => {
@@ -102,14 +129,24 @@ function TokenDialog({ open, onDone, onCancel }: { open: boolean; onDone: () => 
           onDone();
         }}
       >
-        <div className="text-[20px] font-semibold tracking-tight">Access token</div>
-        <p className="text-[14px] text-muted">This library is protected. Enter the API_TOKEN configured on the server.</p>
+        <h2 id={`${id}-title`} className="text-[20px] font-semibold tracking-tight">
+          Access token
+        </h2>
+        <p id={`${id}-hint`} className="text-[14px] text-muted">
+          This library is protected. Enter the API_TOKEN configured on the server.
+        </p>
+        <label htmlFor={`${id}-token`} className="sr-only">
+          Access token
+        </label>
         <input
+          id={`${id}-token`}
+          aria-describedby={`${id}-hint`}
           autoFocus
           type="password"
+          autoComplete="current-password"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="glass-well h-11 w-full rounded-xl px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
+          className="glass-well h-11 w-full rounded-xl px-4 text-[14px] focus:bg-white focus:ring-2 ring-ink/10"
         />
         <Button variant="primary" size="lg" className="w-full">
           Continue

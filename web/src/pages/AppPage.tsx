@@ -263,9 +263,9 @@ function AppScreens({ appId, version, device, onFlowCreated }: { appId: string; 
                 }}
                 className={cx("relative cursor-pointer rounded-[20px] transition", n >= 0 ? "ring-[3px] ring-ink ring-offset-2" : "opacity-80 hover:opacity-100")}
               >
-                <ScreenCard item={i} showApp={false} showTags={false} />
+                <ScreenCard item={i} showApp={false} showTags={false} selected={n >= 0} />
                 {n >= 0 && (
-                  <span className="absolute left-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-ink text-[13px] font-semibold text-white">{n + 1}</span>
+                  <span aria-hidden className="absolute left-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-ink text-[13px] font-semibold text-white">{n + 1}</span>
                 )}
               </div>
             );
@@ -279,15 +279,18 @@ function AppScreens({ appId, version, device, onFlowCreated }: { appId: string; 
       </div>
 
       {selecting && (
-        <div className="glass-dark anim-pop fixed bottom-6 left-1/2 z-40 flex w-[min(720px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-full p-2 pl-5">
-          <span className="whitespace-nowrap text-[13px] font-medium">{selected.length} selected</span>
+        <div role="region" aria-label="Make a flow from selected screens" className="on-dark glass-dark anim-pop fixed bottom-6 left-1/2 z-40 flex w-[min(720px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-full p-2 pl-5">
+          <span aria-live="polite" className="whitespace-nowrap text-[13px] font-medium">
+            {selected.length} selected
+          </span>
           <input
+            aria-label="Flow name"
             value={flowName}
             onChange={(e) => setFlowName(e.target.value)}
             placeholder="Flow name"
-            className="h-9 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-[13px] outline-none placeholder:text-white/50"
+            className="h-9 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-[13px] placeholder:text-white/50"
           />
-          <select value={flowType} onChange={(e) => setFlowType(e.target.value)} className="h-9 max-w-40 rounded-full bg-white/10 px-3 text-[13px] outline-none">
+          <select aria-label="Flow type" value={flowType} onChange={(e) => setFlowType(e.target.value)} className="h-9 max-w-40 rounded-full bg-white/10 px-3 text-[13px]">
             <option value="">Type…</option>
             {tax?.flowTypes.flatMap((g) => g.items).map((i) => (
               <option key={i.slug} value={i.slug} className="text-ink">
@@ -396,9 +399,9 @@ function EditAppDialog({ open, onClose, detail, onSaved }: { open: boolean; onCl
       setIcon(null);
     }
   }, [open]);
-  const field = "h-10 w-full rounded-xl bg-surface px-3.5 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10";
+  const field = "h-10 w-full rounded-xl bg-surface px-3.5 text-[14px] focus:bg-white focus:ring-2 ring-ink/10";
   return (
-    <Dialog open={open} onClose={onClose} width={520}>
+    <Dialog open={open} onClose={onClose} width={520} labelledBy="edit-app-title">
       <form
         className="space-y-4 p-7"
         onSubmit={async (e) => {
@@ -414,12 +417,14 @@ function EditAppDialog({ open, onClose, detail, onSaved }: { open: boolean; onCl
           onClose();
         }}
       >
-        <div className="text-[20px] font-semibold tracking-tight">Edit details</div>
+        <h2 id="edit-app-title" className="text-[20px] font-semibold tracking-tight">
+          Edit details
+        </h2>
         <div className="flex items-center gap-4">
           <AppIcon url={icon ? URL.createObjectURL(icon) : app.iconUrl} name={name} size={56} />
-          <label className="cursor-pointer text-[13px] font-medium underline underline-offset-2">
+          <label className="cursor-pointer text-[13px] font-medium underline underline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
             Change icon
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => setIcon(e.target.files?.[0] ?? null)} />
+            <input type="file" accept="image/*" className="sr-only" onChange={(e) => setIcon(e.target.files?.[0] ?? null)} />
           </label>
         </div>
         <label className="block">

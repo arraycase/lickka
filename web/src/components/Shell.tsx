@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+import { setVideosPaused, subscribeVideosPaused, useOverlay, videosPaused } from "../a11y";
 import type { Facets, Job } from "../api";
 import { signOut, useAuth } from "../auth";
 import { useApi } from "../hooks";
@@ -24,25 +25,29 @@ type NavEntry = { to: string; label: string; match?: (p: string) => boolean; isN
 
 function NavGroup({ title, entries, onNavigate }: { title: string; entries: NavEntry[]; onNavigate?: () => void }) {
   const { pathname } = useLocation();
+  const id = useId();
   return (
     <div>
-      <div className="text-faint mb-[5px] text-[13px] leading-[18.2px]">{title}</div>
-      <ul className="space-y-[5.8px]">
+      <h2 id={id} className="text-faint mb-[5px] text-[13px] font-normal leading-[18.2px]">
+        {title}
+      </h2>
+      <ul aria-labelledby={id} className="space-y-[5.8px]">
         {entries
           .filter((e) => !e.hidden)
           .map((e) => {
             const active = e.match ? e.match(pathname) : pathname === e.to;
             return (
               <li key={e.to}>
-                <NavLink
+                <Link
                   to={e.to}
                   onClick={onNavigate}
-                  className={cx("inline-flex items-center gap-2 text-[13px] leading-[18.2px] transition-colors", active ? "text-ink" : "text-grey hover:text-ink")}
+                  aria-current={active ? "page" : undefined}
+                  className={cx("inline-flex min-h-6 items-center gap-2 text-[13px] leading-[18.2px] transition-colors", active ? "text-ink" : "text-grey hover:text-ink")}
                 >
                   {e.label}
-                  {e.isNew && <span className="relative -top-px text-[11px] text-[#ff2e93] underline decoration-wavy decoration-1 underline-offset-[3px]">new</span>}
-                  {active && <span className="h-[5px] w-[5px] rounded-full bg-ink" />}
-                </NavLink>
+                  {e.isNew && <span className="relative -top-px text-[11px] text-[#c8005f] underline decoration-wavy decoration-1 underline-offset-[3px]">new</span>}
+                  {active && <span aria-hidden className="h-[5px] w-[5px] rounded-full bg-ink" />}
+                </Link>
               </li>
             );
           })}
@@ -66,11 +71,11 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
     <div className={cx("flex h-full flex-col", className)}>
       <div className="flex h-[60px] shrink-0 items-center justify-between">
         <Logo />
-        <button onClick={open.add} className="pill-outline">
+        <button type="button" onClick={open.add} aria-label="Add references" className="pill-outline">
           Add
         </button>
       </div>
-      <nav className="mt-[22px] space-y-[22px]">
+      <nav aria-label="Main" className="mt-[22px] space-y-[22px]">
         <NavGroup
           title="Browse"
           onNavigate={onNavigate}
@@ -106,7 +111,7 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
         <div className="mb-5 h-px w-4 bg-ink" />
         <p className="text-[13px] leading-[18.2px]">Your private library of designs, websites, apps and videos.</p>
         <div className="mt-4 flex items-center gap-2">
-          <button onClick={open.add} className="inline-flex h-7 items-center rounded-full bg-[oklch(0.15_0_0)] px-3 text-[13px] text-white hover:bg-[oklch(0.25_0_0)]">
+          <button type="button" onClick={open.add} className="inline-flex h-7 items-center rounded-full bg-[oklch(0.15_0_0)] px-3 text-[13px] text-white hover:bg-[oklch(0.25_0_0)]">
             Add references
           </button>
         </div>
@@ -120,7 +125,7 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
             <span className="text-grey min-w-0 flex-1 truncate" title={user.email}>
               {user.email}
             </span>
-            <button onClick={() => void signOut()} className="text-grey shrink-0 hover:text-ink">
+            <button type="button" onClick={() => void signOut()} className="text-grey shrink-0 hover:text-ink">
               Sign out
             </button>
           </div>
@@ -128,7 +133,8 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
         <div className={cx("text-faint flex items-center justify-between pb-4 text-[13px]", user ? "mt-3" : "mt-6")}>
           <span>© {new Date().getFullYear()}</span>
           <span className="flex gap-3">
-            <button onClick={open.search} className="text-grey hover:text-ink">
+            <PauseVideos />
+            <button type="button" onClick={open.search} className="text-grey hover:text-ink">
               Search
             </button>
             <Link to="/connect" onClick={onNavigate} className="text-grey hover:text-ink">
@@ -141,20 +147,32 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
   );
 }
 
+/** Stops looping card videos (WCAG 2.2.2). Starts on when the system asks for reduced motion. */
+function PauseVideos() {
+  const paused = useSyncExternalStore(subscribeVideosPaused, videosPaused);
+  return (
+    <button type="button" aria-pressed={paused} onClick={() => setVideosPaused(!paused)} className="text-grey hover:text-ink">
+      {paused ? "Play videos" : "Pause videos"}
+    </button>
+  );
+}
+
 /** Small screens: logo and a menu button; the sidebar opens as a sheet. */
 export function MobileBar() {
   const [openMenu, setOpenMenu] = useState(false);
   const { pathname } = useLocation();
+  const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => setOpenMenu(false), [pathname]);
+  useOverlay(sheet, openMenu, { onEscape: () => setOpenMenu(false) });
   return (
     <>
       <div className="sticky top-0 z-30 flex h-[60px] items-center justify-between bg-white px-4 lg:hidden">
         <Logo />
         <div className="flex items-center gap-1">
-          <button onClick={open.search} aria-label="Search" className="grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
+          <button type="button" onClick={open.search} aria-label="Search" className="grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
             <SearchIcon size={19} />
           </button>
-          <button onClick={() => setOpenMenu(true)} aria-label="Menu" className="grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
+          <button type="button" onClick={() => setOpenMenu(true)} aria-label="Menu" aria-expanded={openMenu} className="grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
               <path d="M3 6.5h14M3 13.5h14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
@@ -162,8 +180,8 @@ export function MobileBar() {
         </div>
       </div>
       {openMenu && (
-        <div className="anim-fade fixed inset-0 z-[70] bg-white px-4 lg:hidden">
-          <button onClick={() => setOpenMenu(false)} aria-label="Close menu" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
+        <div ref={sheet} role="dialog" aria-modal="true" aria-label="Menu" className="anim-fade fixed inset-0 z-[70] overflow-y-auto bg-white px-4 lg:hidden">
+          <button type="button" onClick={() => setOpenMenu(false)} aria-label="Close menu" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.05]">
             <CloseIcon size={20} />
           </button>
           <Sidebar onNavigate={() => setOpenMenu(false)} className="[&>div:first-child>button]:mr-12" />
@@ -183,17 +201,18 @@ export function PageHeader({ title, subtitle, actions, icon }: { title: ReactNod
       <h1 className="min-w-0 text-[16px] leading-tight">
         <span className="font-medium">{title}</span>
         {subtitle && <span className="text-grey ml-2 hidden text-[13px] sm:inline">{subtitle}</span>}
+        {subtitle && <span className="sr-only sm:hidden">, {subtitle}</span>}
       </h1>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {actions}
-        <button onClick={open.search} aria-label="Search (⌘K)" title="Search (⌘K)" className="hidden h-8 w-8 place-items-center rounded-full text-ink hover:bg-black/[0.05] lg:grid">
+        <button type="button" onClick={open.search} aria-label="Search" aria-keyshortcuts="Control+K Meta+K /" title="Search (⌘K)" className="hidden h-8 w-8 place-items-center rounded-full text-ink hover:bg-black/[0.05] lg:grid">
           <SearchIcon size={18} />
         </button>
-        <Link to="/activity" aria-label="Activity" title={running ? `${running} running` : "Activity"} className="relative hidden h-8 w-8 place-items-center rounded-full text-ink hover:bg-black/[0.05] lg:grid">
+        <Link to="/activity" aria-label={running ? `Activity, ${running} running` : "Activity"} title={running ? `${running} running` : "Activity"} className="relative hidden h-8 w-8 place-items-center rounded-full text-ink hover:bg-black/[0.05] lg:grid">
           <ActivityIcon size={18} />
-          {running > 0 && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-[#ff2e93] ring-2 ring-white" />}
+          {running > 0 && <span aria-hidden className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-[#ff2e93] ring-2 ring-white" />}
         </Link>
-        <button onClick={open.add} aria-label="Add references" title="Add references" className="text-grey grid h-8 w-8 place-items-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] hover:text-ink">
+        <button type="button" onClick={open.add} aria-label="Add references" title="Add references" className="text-grey grid h-8 w-8 place-items-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] hover:text-ink">
           <PlusIcon size={16} strokeWidth={1.6} />
         </button>
       </div>
@@ -213,11 +232,11 @@ export function PillBar({ children, right }: { children: ReactNode; right?: Reac
 
 export function Pill({ active, onClick, children, to }: { active?: boolean; onClick?: () => void; children: ReactNode; to?: string }) {
   return to ? (
-    <Link to={to} data-active={!!active} className="pill shrink-0">
+    <Link to={to} data-active={!!active} aria-current={active ? "page" : undefined} className="pill shrink-0">
       {children}
     </Link>
   ) : (
-    <button onClick={onClick} data-active={!!active} className="pill shrink-0">
+    <button type="button" onClick={onClick} data-active={!!active} aria-pressed={!!active} className="pill shrink-0">
       {children}
     </button>
   );

@@ -79,7 +79,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     data && (data.apps.length || data.patterns.length || data.elements.length || data.flows.length || data.categories.length);
 
   return (
-    <Dialog open={open} onClose={onClose} width={760}>
+    <Dialog open={open} onClose={onClose} width={760} label="Search">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -90,21 +90,29 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         <SearchIcon className="text-muted" />
         <input
           ref={input}
+          type="search"
+          aria-label="Search the library"
+          aria-describedby="search-palette-status"
+          data-autofocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={`Search ${PLATFORM_LABEL[platform]} apps, screens, UI elements, flows…`}
-          className="h-16 flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint"
+          className="h-16 flex-1 bg-transparent text-[16px] placeholder:text-faint"
         />
-        <kbd className="glass-thumb rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted">esc</kbd>
+        <kbd aria-hidden className="glass-thumb rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted">esc</kbd>
       </form>
 
+      <div id="search-palette-status" role="status" className="sr-only">
+        {dq && data ? (hasResults ? `${[data.apps, data.patterns, data.elements, data.flows, data.categories].reduce((n, a) => n + a.length, 0)} suggestions` : "No suggestions. Press Enter to search screens.") : ""}
+      </div>
       <div className="max-h-[60vh] overflow-y-auto p-3">
         {q.trim() && (
           <button
+            type="button"
             onClick={() => go(`${base}/screens${qs({ q: q.trim() })}`)}
             className="mb-2 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-black/[0.04]"
           >
-            <span className="glass-well grid h-8 w-8 place-items-center rounded-lg">
+            <span aria-hidden className="glass-well grid h-8 w-8 place-items-center rounded-lg">
               <SearchIcon size={16} />
             </span>
             <span className="text-[14px]">
@@ -176,8 +184,10 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
-      <div className="px-3 pb-1 pt-1 text-xs font-medium text-muted">{title}</div>
+    <div role="group" aria-label={title}>
+      <h3 aria-hidden className="px-3 pb-1 pt-1 text-xs font-medium text-muted">
+        {title}
+      </h3>
       {children}
     </div>
   );
@@ -185,7 +195,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 
 function Row({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={cx("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] hover:bg-black/[0.04]")}>
+    <button type="button" onClick={onClick} className={cx("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] hover:bg-black/[0.04]")}>
       {children}
     </button>
   );

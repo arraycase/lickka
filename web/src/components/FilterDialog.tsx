@@ -111,13 +111,17 @@ export function FilterDialog({
   const total = Object.values(draft).reduce((n, v) => n + (v?.length ?? 0), 0);
 
   return (
-    <Dialog open={open} onClose={onClose} width={880}>
+    <Dialog open={open} onClose={onClose} width={880} labelledBy="filter-dialog-title">
       <div className="flex h-[min(640px,80vh)]">
-        <nav className="w-52 shrink-0 space-y-0.5 border-r border-line p-3">
-          <div className="px-3 pb-3 pt-2 text-[17px] font-semibold tracking-tight">Filters</div>
+        <div role="group" aria-labelledby="filter-dialog-title" className="w-52 shrink-0 space-y-0.5 border-r border-line p-3">
+          <h2 id="filter-dialog-title" className="px-3 pb-3 pt-2 text-[17px] font-semibold tracking-tight">
+            Filters
+          </h2>
           {sections.map((s) => (
             <button
+              type="button"
               key={s.key}
+              aria-pressed={active === s.key}
               onClick={() => (setActive(s.key), setQ(""))}
               className={cx(
                 "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[14px] font-medium",
@@ -126,19 +130,21 @@ export function FilterDialog({
             >
               {s.title}
               {(draft[s.key]?.length ?? 0) > 0 && (
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1.5 text-[11px] text-white">{draft[s.key]!.length}</span>
+                <span aria-label={`${draft[s.key]!.length} selected`} className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1.5 text-[11px] text-white">{draft[s.key]!.length}</span>
               )}
             </button>
           ))}
-        </nav>
+        </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-3 border-b border-line px-5">
             <SearchIcon size={18} className="text-muted" />
             <input
+              type="search"
+              aria-label="Search filters"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search filters"
-              className="h-14 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
+              className="h-14 flex-1 bg-transparent text-[14px] placeholder:text-faint"
             />
             <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
               <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} className="accent-black" />
@@ -159,11 +165,15 @@ export function FilterDialog({
                     const on = selected.includes(i.slug);
                     return (
                       <button
+                        type="button"
                         key={i.slug}
+                        role="checkbox"
+                        aria-checked={on}
                         onClick={() => toggle(i.slug)}
                         className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13.5px] hover:bg-black/[0.04]"
                       >
                         <span
+                          aria-hidden
                           className={cx(
                             "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border",
                             on ? "border-ink bg-ink text-white" : "border-line-2 bg-white",

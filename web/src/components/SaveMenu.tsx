@@ -34,8 +34,9 @@ export function SaveMenu({
       trigger={(open) =>
         variant === "icon" ? (
           <button
-            onClick={(e) => e.stopPropagation()}
-            title="Save"
+            type="button"
+            title="Save to collection"
+            aria-label="Save to collection"
             className={cx(
               "glass-chip grid h-8 w-8 place-items-center rounded-full text-ink",
               open && "bg-white",
@@ -45,6 +46,7 @@ export function SaveMenu({
           </button>
         ) : (
           <button
+            type="button"
             className={cx(
               "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors",
               saved.length ? "btn-ink text-white" : "glass text-ink",
@@ -57,8 +59,8 @@ export function SaveMenu({
       }
     >
       {(close) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <div className="px-3 pb-1.5 pt-1 text-xs font-medium text-muted">Save to collection</div>
+        <div>
+          <div aria-hidden className="px-3 pb-1.5 pt-1 text-xs font-medium text-muted">Save to collection</div>
           {collections?.map((c) => (
             <MenuItem
               key={c.id}
@@ -90,9 +92,10 @@ export function SaveMenu({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="New collection"
-              className="glass-well h-8 min-w-0 flex-1 rounded-lg px-2.5 text-[13px] outline-none placeholder:text-faint"
+              aria-label="New collection name"
+              className="glass-well h-8 min-w-0 flex-1 rounded-lg px-2.5 text-[13px] placeholder:text-faint"
             />
-            <button className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white disabled:opacity-40" disabled={!name.trim()}>
+            <button type="submit" aria-label="Create collection and save" className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white">
               <PlusIcon size={16} />
             </button>
           </form>

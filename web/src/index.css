@@ -8,8 +8,9 @@
   /* Neutral, Mobbin-like palette: white canvas, near-black ink, soft gray surfaces. */
   --color-ink: #0b0b0b;
   --color-ink-2: #3d3d3d;
-  --color-muted: #838383;
-  --color-faint: #a3a3a3;
+  /* Secondary text colors meet 4.5:1 on white and on the grey surfaces (WCAG 1.4.3). */
+  --color-muted: #636363;
+  --color-faint: #6e6e6e;
   --color-line: #e8e8e8;
   --color-line-2: #dedede;
   --color-surface: #f4f4f4;
@@ -37,6 +38,47 @@ body {
     linear-gradient(45deg, transparent 75%, #ededed 75%), linear-gradient(-45deg, transparent 75%, #ededed 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* ------------------------------------------------------------------ Accessibility */
+
+/* One visible keyboard focus ring everywhere (WCAG 2.4.7). Two rings, dark then white,
+ * so it shows on white, grey, photo and dark surfaces alike. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid #0b0b0b;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px #fff;
+  }
+  /* Text fields show focus on any focus, not only keyboard focus. */
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select):focus {
+    outline: 2px solid #0b0b0b;
+    outline-offset: 0;
+  }
+  .on-dark :focus-visible,
+  .on-dark :is(input, select):focus { outline-color: #fff; box-shadow: 0 0 0 4px #0b0b0b; }
+  @media (forced-colors: active) {
+    :focus-visible { outline-color: Highlight; box-shadow: none; }
+  }
+}
+
+/* Skip link: hidden until focused. */
+.skip-link {
+  position: fixed; left: 12px; top: 12px; z-index: 200; padding: 8px 14px; border-radius: 9999px;
+  background: #0b0b0b; color: #fff; font-size: 13px; transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
+/* Less motion when the system asks for it (WCAG 2.3.3): no slides, pops, shimmer or pulses. */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Keep loading spinners turning, slowly: they say work is in progress. */
+  .animate-spin { animation-duration: 1.5s !important; animation-iteration-count: infinite !important; }
 }
 
 @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
@@ -78,7 +120,7 @@ body {
   .pill {
     display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
     border-radius: 9999px; white-space: nowrap; font-size: 13px; line-height: 1;
-    background: oklch(0 0 0 / 0.063); color: oklch(0 0 0 / 0.486);
+    background: oklch(0 0 0 / 0.063); color: oklch(0 0 0 / 0.66);
     transition: background-color .15s, color .15s;
   }
   :is(button, a).pill:hover { color: oklch(0.15 0 0); }
@@ -90,7 +132,7 @@ body {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
   }
   :is(button, a).pill-outline:hover { background: #f6f6f6; }
-  .text-grey { color: oklch(0 0 0 / 0.486); }
+  .text-grey { color: oklch(0 0 0 / 0.64); }
   .hairline { border-color: rgba(0, 0, 0, 0.08); }
   /* Grid cards: 8px corners, a hairline so light images keep an edge. */
   .card-flat { border-radius: 8px; overflow: hidden; background: #f3f3f3; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }

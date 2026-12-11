@@ -95,6 +95,7 @@ export function DesignPanel({ item, onChange }: { item: Item; onChange: () => vo
             key={s}
             disabled={busy}
             title="Remove this style"
+            aria-label={`Remove style ${label(s)}`}
             onClick={() => save({ styles: styles.filter((x) => x !== s) }, `Removed “${label(s)}”`)}
             className="group inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-[13px] font-medium text-ink shadow-[0_0_0_0.5px_rgba(0,0,0,0.12)] hover:bg-white/70"
           >

@@ -49,7 +49,7 @@ export default function CollectionsPage() {
           ))}
         </div>
       </div>
-      <Dialog open={open} onClose={() => setOpen(false)} width={440}>
+      <Dialog open={open} onClose={() => setOpen(false)} width={440} labelledBy="new-collection-title">
         <form
           className="space-y-4 p-7"
           onSubmit={async (e) => {
@@ -61,13 +61,16 @@ export default function CollectionsPage() {
             refresh();
           }}
         >
-          <div className="text-[20px] font-semibold tracking-tight">New collection</div>
+          <h2 id="new-collection-title" className="text-[20px] font-semibold tracking-tight">
+            New collection
+          </h2>
           <input
+            aria-labelledby="new-collection-title"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Onboarding ideas"
-            className="glass-well h-11 w-full rounded-xl px-4 text-[14px] outline-none focus:bg-white focus:ring-2 ring-ink/10"
+            className="glass-well h-11 w-full rounded-xl px-4 text-[14px] focus:bg-white focus:ring-2 ring-ink/10"
           />
           <div className="flex justify-end">
             <Button variant="primary" disabled={!name.trim()}>

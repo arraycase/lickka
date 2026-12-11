@@ -5,7 +5,7 @@ import { copyImage, useApi, useInView, usePaged } from "../hooks";
 import { useModal } from "../modal";
 import { label } from "../taxonomy";
 import { ArrowRight, CopyIcon } from "./icons";
-import { ItemMasonry } from "./masonry";
+import { ItemMasonry, itemName } from "./masonry";
 import { SaveMenu } from "./SaveMenu";
 import { AppIcon, Tag, cx, toast } from "./ui";
 
@@ -52,6 +52,19 @@ function Img({ src, className, alt = "" }: { src: string | null | undefined; cla
   );
 }
 
+/** A transparent button over the whole card: one tab stop that opens the item (Enter or Space). */
+function OpenButton({ item, onOpen, selected }: { item: Item; onOpen: () => void; selected?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={selected === undefined ? `Open ${itemName(item)}` : `Select ${itemName(item)}`}
+      aria-pressed={selected}
+      className="absolute inset-0 cursor-zoom-in rounded-[inherit] focus-visible:outline-offset-[-3px]"
+    />
+  );
+}
+
 /* ------------------------------------------------------------ screens */
 
 export function ScreenCard({
@@ -60,12 +73,15 @@ export function ScreenCard({
   showApp = true,
   showTags = true,
   caption,
+  selected,
 }: {
   item: Item;
   list?: string[];
   showApp?: boolean;
   showTags?: boolean;
   caption?: React.ReactNode;
+  /** In select mode the card is a toggle: true / false is its pressed state. */
+  selected?: boolean;
 }) {
   const modal = useModal();
   const { aspect, device } = frameOf(item);
@@ -77,10 +93,6 @@ export function ScreenCard({
   return (
     <div className="group min-w-0">
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => modal.open(item.id, list)}
-        onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
         style={{ aspectRatio: String(aspect) }}
         className={cx(
           "relative block w-full cursor-zoom-in overflow-hidden border border-black/[0.07] bg-surface transition-shadow hover:shadow-[0_6px_24px_rgba(0,0,0,0.10)]",
@@ -88,14 +100,13 @@ export function ScreenCard({
           device === "free" ? "bg-surface" : "bg-white",
         )}
       >
-        <Img
-          src={item.thumbUrl}
-          className={cx(device === "free" ? "h-full w-full object-contain" : "block w-full")}
-          alt={item.title ?? ""}
-        />
-        <div className="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <Img src={item.thumbUrl} className={cx(device === "free" ? "h-full w-full object-contain" : "block w-full")} />
+        <OpenButton item={item} onOpen={() => modal.open(item.id, list)} selected={selected} />
+        <div className="absolute right-2 top-2 flex gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <button
+            type="button"
             title="Copy image"
+            aria-label={`Copy image${item.title ? `: ${item.title}` : ""}`}
             onClick={async (e) => {
               e.stopPropagation();
               try {
@@ -119,7 +130,7 @@ export function ScreenCard({
             <div className="flex flex-wrap items-center gap-1">
               {designTag && (
                 <span className="inline-flex h-6 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs font-medium text-white">
-                  {unsure && <span title="Unsure: confirm or correct it" className="mr-1.5 h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  {unsure && <span title="Unsure: confirm or correct it" className="mr-1.5 h-1.5 w-1.5 rounded-full bg-amber-400"><span className="sr-only">Unsure:</span></span>}
                   {label(designTag)}
                 </span>
               )}
@@ -160,18 +171,15 @@ export function SectionCard({ item, list, showApp = true }: { item: Item; list?:
   return (
     <div className="group min-w-0">
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => modal.open(item.id, list)}
-        onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
         className="tile relative aspect-[16/10] cursor-zoom-in overflow-hidden rounded-[22px] transition-[filter] hover:brightness-[0.98]"
       >
         <div className="absolute inset-0 flex items-center justify-center p-[5%]">
           <div className="max-h-full w-full overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_0.5px_rgba(0,0,0,0.08),0_8px_24px_-10px_rgba(0,0,0,0.22)]">
-            <Img src={item.thumbUrl} alt={item.title ?? ""} className="block w-full" />
+            <Img src={item.thumbUrl} className="block w-full" />
           </div>
         </div>
-        <div className="absolute right-2.5 top-2.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <OpenButton item={item} onOpen={() => modal.open(item.id, list)} />
+        <div className="absolute right-2.5 top-2.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <SaveMenu itemId={item.id} variant="icon" />
         </div>
       </div>
@@ -209,22 +217,15 @@ export function ElementCard({ item, list, showApp = true }: { item: Item; list?:
   return (
     <div className="group min-w-0">
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => modal.open(item.id, list)}
-        onKeyDown={(e) => e.key === "Enter" && modal.open(item.id, list)}
         className="tile relative flex aspect-[4/3] cursor-zoom-in items-center justify-center overflow-hidden rounded-[22px] p-6 transition-[filter] hover:brightness-[0.98]"
       >
-        <Img
-          src={item.thumbUrl}
-          alt={item.title ?? ""}
-          className="max-h-full max-w-full rounded-[4px] object-contain shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-        />
-        <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100">
+        <Img src={item.thumbUrl} className="max-h-full max-w-full rounded-[4px] object-contain shadow-[0_1px_3px_rgba(0,0,0,0.06)]" />
+        <OpenButton item={item} onOpen={() => modal.open(item.id, list)} />
+        <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <SaveMenu itemId={item.id} variant="icon" />
         </div>
         {pt && (
-          <span className="glass-chip absolute bottom-2 left-2 rounded-full px-2 py-0.5 font-mono text-[10px] text-ink-2 opacity-0 transition-opacity group-hover:opacity-100">
+          <span aria-hidden className="glass-chip pointer-events-none absolute bottom-2 left-2 rounded-full px-2 py-0.5 font-mono text-[10px] text-ink-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             {Math.round(pt)}×{Math.round((item.height ?? 0) / (item.scale || 1))}
           </span>
         )}

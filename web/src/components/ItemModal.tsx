@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, fileUrl, type Item, type ItemDetail, type SectionInfo } from "../api";
 import { copy, copyImage, useApi, useKey } from "../hooks";
+import { useOverlay } from "../a11y";
 import { useModal } from "../modal";
 import { PLATFORM_LABEL, label } from "../taxonomy";
 import { frameOf } from "./cards";
@@ -34,7 +35,17 @@ export function ItemModal() {
   const prev = index > 0 ? list[index - 1] : null;
   const next = index >= 0 && index < list.length - 1 ? list[index + 1] : null;
 
-  useKey("Escape", () => modal.close(), Boolean(id));
+  const shell = useRef<HTMLDivElement>(null);
+  // Not a modal trap: the sidebar stays usable beside it. The page behind it is inert.
+  useOverlay(shell, Boolean(id), { onEscape: () => modal.close(), modal: false });
+  // Previous / Next swap the whole body, so keep focus in the viewer rather than losing it.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const el = shell.current;
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [id]);
   useKey("ArrowLeft", () => prev && modal.open(prev), Boolean(id && prev));
   useKey("ArrowRight", () => next && modal.open(next), Boolean(id && next));
 
@@ -50,7 +61,12 @@ export function ItemModal() {
   if (!id) return null;
   // recent.design item page: the sidebar stays, the item fills the rest of the window.
   return (
-    <div className="anim-fade fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white lg:left-[252px] lg:flex-row lg:overflow-hidden">
+    <div
+      ref={shell}
+      role="dialog"
+      aria-label="Item details"
+      className="anim-fade fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white focus:outline-none lg:left-[252px] lg:flex-row lg:overflow-hidden"
+    >
       <ModalBody
         key={id}
         id={id}
@@ -75,11 +91,11 @@ function ago(iso: string) {
 
 const RoundBtn = ({ label: l, onClick, children, href }: { label: string; onClick?: () => void; children: React.ReactNode; href?: string }) =>
   href ? (
-    <a href={href} target="_blank" rel="noreferrer" title={l} aria-label={l} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
+    <a href={href} target="_blank" rel="noreferrer" title={l} aria-label={`${l} (opens in a new tab)`} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
       {children}
     </a>
   ) : (
-    <button onClick={onClick} title={l} aria-label={l} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
+    <button type="button" onClick={onClick} title={l} aria-label={l.replace(/ \(.*\)$/, "")} className="grid h-8 w-8 place-items-center rounded-full bg-black/[0.063] text-ink-2 hover:bg-black/[0.1] hover:text-ink">
       {children}
     </button>
   );
@@ -166,7 +182,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
   return (
     <>
       {/* ---------------------------------------------------- info column */}
-      <aside className="order-2 flex w-full shrink-0 flex-col px-5 lg:order-1 lg:min-h-0 lg:w-[340px] lg:overflow-y-auto lg:pl-0 lg:pr-5">
+      <section aria-label="Details" className="order-2 flex w-full shrink-0 flex-col px-5 lg:order-1 lg:min-h-0 lg:w-[340px] lg:overflow-y-auto lg:pl-0 lg:pr-5">
         <div className="sticky top-0 z-10 -mx-5 flex h-[60px] shrink-0 items-center gap-1.5 bg-white px-5 lg:-ml-0 lg:pl-0">
           <RoundBtn label="Close (Esc)" onClick={() => modal.close()}>
             <CloseIcon size={16} />
@@ -188,7 +204,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
         </div>
 
         <div className="flex flex-col items-center pt-2 text-center">
-          <Link to={`/app/${source.id}`} onClick={() => modal.close()}>
+          <Link to={`/app/${source.id}`} onClick={() => modal.close()} aria-label={source.name}>
             <AppIcon url={source.iconUrl ?? item.sourceIconUrl} name={source.name} size={48} className="!rounded-full" />
           </Link>
           <div className="text-grey mt-3 text-[15px] leading-tight">{kindLabel}</div>
@@ -382,7 +398,9 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
                 {similar.map((s) => (
                   <button
                     key={s.id}
+                    type="button"
                     onClick={() => modal.open(s.id, similar.map((x) => x.id))}
+                    aria-label={`Open similar: ${s.title || s.sourceName || "item"}`}
                     className="card-flat"
                     style={{ aspectRatio: String(Math.max(frameOf(s).aspect, 0.46)) }}
                     title={s.sourceName}
@@ -399,37 +417,37 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
             </div>
           )}
         </div>
-      </aside>
+      </section>
 
       {/* ---------------------------------------------------- stage */}
       <div className="stage relative order-1 flex h-[60vh] min-w-0 shrink-0 flex-col lg:order-2 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
         <div className="flex h-[60px] shrink-0 items-center gap-2 px-4">
-          <button onClick={() => modal.close()} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-ink lg:hidden">
+          <button type="button" onClick={() => modal.close()} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-ink lg:hidden">
             <CloseIcon size={16} />
           </button>
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
+          <div role="group" aria-label="View" className="no-scrollbar flex items-center gap-2 overflow-x-auto">
             {(sections.length > 0 || components.length > 0 || hasVideo) && item.kind !== "video" && (
               <>
-                <button className="pill" data-active={mode === "image"} onClick={() => (setStage("image"), setHlType(null))}>
+                <button className="pill" data-active={mode === "image"} aria-pressed={mode === "image"} onClick={() => (setStage("image"), setHlType(null))}>
                   {isScreen ? "Page" : "Image"}
                 </button>
                 {item.videoUrl && (
-                  <button className="pill" data-active={mode === "video"} onClick={() => setStage("video")}>
-                    ▶ Interaction {clock(item.duration)}
+                  <button className="pill" data-active={mode === "video"} aria-pressed={mode === "video"} onClick={() => setStage("video")}>
+                    <span aria-hidden>▶</span> Interaction {clock(item.duration)}
                   </button>
                 )}
                 {videos.map((v) => (
-                  <button key={v.id} className="pill" data-active={mode === "video" && playing?.id === v.id} onClick={() => (setStage("video"), setVideoId(v.id))}>
-                    ▶ Scroll-through {clock(v.duration)}
+                  <button key={v.id} className="pill" data-active={mode === "video" && playing?.id === v.id} aria-pressed={mode === "video" && playing?.id === v.id} onClick={() => (setStage("video"), setVideoId(v.id))}>
+                    <span aria-hidden>▶</span> Scroll-through {clock(v.duration)}
                   </button>
                 ))}
                 {sections.length > 0 && (
-                  <button className="pill" data-active={mode === "sections"} onClick={() => (setStage("sections"), setHlType(null))}>
+                  <button className="pill" data-active={mode === "sections"} aria-pressed={mode === "sections"} onClick={() => (setStage("sections"), setHlType(null))}>
                     Sections {sections.length}
                   </button>
                 )}
                 {components.length > 0 && (
-                  <button className="pill" data-active={mode === "components"} onClick={() => (setStage("components"), setHlType(null))}>
+                  <button className="pill" data-active={mode === "components"} aria-pressed={mode === "components"} onClick={() => (setStage("components"), setHlType(null))}>
                     Components {components.length}
                   </button>
                 )}
@@ -442,11 +460,11 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
             )}
           </div>
           {isScreen && mode !== "video" && (
-            <div className="ml-auto flex items-center gap-2">
-              <button className="pill" data-active={fit === "fit"} onClick={() => setFit("fit")}>
+            <div role="group" aria-label="Zoom" className="ml-auto flex items-center gap-2">
+              <button className="pill" data-active={fit === "fit"} aria-pressed={fit === "fit"} onClick={() => setFit("fit")}>
                 {tall ? "Fit width" : "Fit"}
               </button>
-              <button className="pill" data-active={fit === "actual"} onClick={() => setFit("actual")}>
+              <button className="pill" data-active={fit === "actual"} aria-pressed={fit === "actual"} onClick={() => setFit("actual")}>
                 1×
               </button>
             </div>
@@ -483,8 +501,10 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
                     b.bbox ? (
                       <button
                         key={b.id}
+                        type="button"
                         onClick={() => modal.open(b.id)}
                         title={`${label(b.type)}${b.title ? " · " + b.title : ""}`}
+                        aria-label={`Open ${label(b.type)}${b.title ? ": " + b.title : ""}`}
                         className="group absolute rounded-[3px] border-[1.5px] border-[#ff2e93] bg-[#ff2e93]/[0.06] transition hover:bg-[#ff2e93]/15"
                         style={{
                           left: `${((b.bbox.x * item.scale) / item.width!) * 100}%`,
@@ -493,7 +513,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
                           height: `${((b.bbox.h * item.scale) / item.height!) * 100}%`,
                         }}
                       >
-                        <span className="absolute -top-[22px] left-[-1.5px] hidden whitespace-nowrap rounded-t-[4px] bg-[#ff2e93] px-1.5 py-0.5 text-[10px] font-medium text-white group-hover:block">
+                        <span className="absolute -top-[22px] left-[-1.5px] hidden whitespace-nowrap rounded-t-[4px] bg-[#ff2e93] px-1.5 py-0.5 text-[10px] font-medium text-white group-hover:block group-focus-visible:block" aria-hidden>
                           {label(b.type)}
                           {b.videoUrl && " ▶"}
                         </span>
@@ -662,13 +682,15 @@ export function TokenTable({ tokens: t, open = false }: { tokens: Record<string,
 
 function ColorList({ arr }: { arr?: Array<{ value: string }> }) {
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className="flex flex-wrap gap-2">
       {(arr ?? []).slice(0, 10).map((c) => (
-        <span
+        <button
+          type="button"
           key={c.value}
           title={c.value}
+          aria-label={`Copy ${c.value}`}
           onClick={() => (copy(c.value), toast(`${c.value} copied`))}
-          className="h-4 w-4 cursor-pointer rounded-[5px] ring-1 ring-black/10"
+          className="relative h-4 w-4 cursor-pointer rounded-[5px] ring-1 ring-black/10 before:absolute before:-inset-1 before:content-['']"
           style={{ background: c.value }}
         />
       ))}

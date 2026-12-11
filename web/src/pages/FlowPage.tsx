@@ -115,6 +115,8 @@ export default function FlowPage() {
               )}
               <div className={cx("group", desktop ? "w-[560px]" : "w-[240px]")}>
                 <button
+                  type="button"
+                  aria-label={`Open step ${i + 1}${s.action ? `: ${s.action}` : ""}`}
                   onClick={() => modal.open(s.item.id, ids)}
                   style={{ aspectRatio: String(frameOf(s.item).aspect) }}
                   className={cx(
@@ -130,6 +132,7 @@ export default function FlowPage() {
                     {editing === i ? (
                       <input
                         autoFocus
+                        aria-label={`Note for step ${i + 1}`}
                         defaultValue={s.action ?? ""}
                         placeholder="What happens here, e.g. Tap “Continue”"
                         onBlur={(e) => {
@@ -138,7 +141,7 @@ export default function FlowPage() {
                           saveSteps(ids, actions);
                         }}
                         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                        className="glass-well h-7 w-full rounded-lg px-2 text-[13px] outline-none"
+                        className="glass-well h-7 w-full rounded-lg px-2 text-[13px]"
                       />
                     ) : (
                       <button onClick={() => setEditing(i)} className="text-left text-[13px] leading-snug text-ink-2 hover:text-ink">
@@ -146,11 +149,11 @@ export default function FlowPage() {
                       </button>
                     )}
                   </div>
-                  <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
-                    <button disabled={i === 0} onClick={() => move(i, -1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move left">
+                  <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    <button disabled={i === 0} onClick={() => move(i, -1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move left" aria-label={`Move step ${i + 1} earlier`}>
                       <ChevronLeft size={15} />
                     </button>
-                    <button disabled={i === steps.length - 1} onClick={() => move(i, 1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move right">
+                    <button disabled={i === steps.length - 1} onClick={() => move(i, 1)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-black/[0.05] disabled:opacity-30" title="Move right" aria-label={`Move step ${i + 1} later`}>
                       <ChevronRight size={15} />
                     </button>
                   </div>

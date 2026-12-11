@@ -298,9 +298,10 @@ function ProjectCollections({ project: p, onChange }: { project: Project; onChan
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="New collection…"
-                  className="glass-well h-8 min-w-0 flex-1 rounded-lg px-2.5 text-[13px] outline-none placeholder:text-faint"
+                  aria-label="New collection name"
+                  className="glass-well h-8 min-w-0 flex-1 rounded-lg px-2.5 text-[13px] placeholder:text-faint"
                 />
-                <button className="btn-ink grid h-8 w-8 place-items-center rounded-lg text-white disabled:opacity-40" disabled={!newName.trim()}>
+                <button type="submit" aria-label="Create collection" className="btn-ink grid h-8 w-8 place-items-center rounded-lg text-white">
                   <PlusIcon size={15} />
                 </button>
               </form>
@@ -322,8 +323,10 @@ function ProjectCollections({ project: p, onChange }: { project: Project; onChan
                 </div>
               </Link>
               <button
+                type="button"
+                aria-label={`Remove ${c.name} from project`}
                 onClick={() => remove(c.id)}
-                className="glass-chip absolute right-3 top-3 rounded-full px-3 py-1.5 text-[12px] font-medium opacity-0 transition-opacity group-hover:opacity-100"
+                className="glass-chip absolute right-3 top-3 rounded-full px-3 py-1.5 text-[12px] font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 Remove from project
               </button>
@@ -385,10 +388,10 @@ function ProjectDialog({
   }, [open, project]);
 
   const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  const field = "glass-well w-full rounded-[14px] px-4 text-[14px] outline-none placeholder:text-faint focus:bg-white focus:ring-2 ring-ink/10";
+  const field = "glass-well w-full rounded-[14px] px-4 text-[14px] placeholder:text-faint focus:bg-white focus:ring-2 ring-ink/10";
 
   return (
-    <Dialog open={open} onClose={onClose} width={720}>
+    <Dialog open={open} onClose={onClose} width={720} labelledBy="project-dialog-title">
       <form
         className="flex max-h-[84vh] flex-col"
         onSubmit={async (e) => {
@@ -408,7 +411,9 @@ function ProjectDialog({
         }}
       >
         <div className="px-7 pb-4 pt-7">
-          <div className="text-[22px] font-semibold tracking-tight">{project ? "Edit project" : "New project"}</div>
+          <h2 id="project-dialog-title" className="text-[22px] font-semibold tracking-tight">
+            {project ? "Edit project" : "New project"}
+          </h2>
         </div>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-7 pb-2">
           <label className="block">
