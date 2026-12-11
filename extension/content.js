@@ -4,9 +4,21 @@
   window.__designLibrarySaver = true;
 
   const MIN = 150; // images smaller than this (icons, avatars) get no button
-  let enabled = true;
-  chrome.storage.local.get({ hoverButton: true }, (s) => (enabled = s.hoverButton));
-  chrome.storage.onChanged.addListener((c) => c.hoverButton && (enabled = c.hoverButton.newValue));
+  // No Save button on the library itself: it marks its pages, and we also know its address.
+  const isLibrary = (server) => {
+    if (document.querySelector('meta[name="design-library-app"]')) return true;
+    try {
+      return new URL(server).origin === location.origin;
+    } catch {
+      return false;
+    }
+  };
+  let enabled = false;
+  const apply = (s) => (enabled = s.hoverButton && !isLibrary(s.server));
+  chrome.storage.local.get({ hoverButton: true, server: "https://lickka.netlify.app" }, apply);
+  chrome.storage.onChanged.addListener(() =>
+    chrome.storage.local.get({ hoverButton: true, server: "https://lickka.netlify.app" }, apply),
+  );
 
   /* ------------------------------------------------------------ UI in a shadow root, so page styles can't reach it */
 
