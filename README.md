@@ -83,10 +83,18 @@ Open **Add** in the web app. It has three tabs:
 
 ### Videos of websites
 
-Every website capture, at desktop and mobile size, also records two things in a real browser:
+Every website capture, at desktop and mobile size, also records its motion in a real browser: one short clip per interaction, full-frame and sharp (2× on desktop), filed under **Videos** by kind:
 
-- **A scroll-through**: a smooth scroll from the top of the page to the bottom, saved as a video (Videos → Scroll-throughs).
-- **How each section works**: the page is recorded while every section is brought into view and its controls are tried: hover on desktop, tabs, accordions and carousel arrows. Each section gets a clip cropped to it, shown as **Interaction** on the section and under Videos → Section interactions.
+- **Page load**: the page appearing from blank, until its intro animation settles.
+- **Hover**: moving across the navigation (mega menus), and over each section's cards.
+- **Click**: menu buttons, tabs, toggles, accordions and other buttons that don't leave the page.
+- **Cursor**: the pointer gliding over the hero and footer, for cursor-follow and parallax effects.
+- **Scroll reveal**: a slow, eased mouse-wheel scroll through each section, so reveal, pinned and scroll-linked animations play (smooth-scroll libraries only follow wheel input).
+- **Carousel**: the next arrow pressed a few times.
+- **Page transition**: clicking one internal nav link and coming back.
+- **Scroll-through**: a slow scroll of the whole page on a fresh load.
+
+The recorder watches the page while it films and keeps a clip only if something actually moved. Each section also plays its own first clip as **Interaction**. Recording needs **ffmpeg** (`winget install Gyan.FFmpeg`, or set `FFMPEG_PATH`).
 
 A drawn pointer shows what was hovered or tapped. Links and submit buttons are never clicked. If a click leaves the page anyway, the recorder goes back. Recording runs as its own job after the screenshots, so pages show up first. To record an older capture, or to record it again, use **⋯ → Record videos** on the page.
 
@@ -211,6 +219,14 @@ Desktop: pnpm worker (Playwright, CLIP, Claude) ──┘    + Cloudflare R2 (im
    ```
 
    Captures queued from the web app or MCP are picked up whenever the worker is running.
+
+   On Windows you can run it in the background instead, so it starts when you log in and restarts if it crashes (no admin rights needed; log in `logs\worker.log`):
+
+   ```powershell
+   pnpm service:install
+   ```
+
+   Then `pnpm service:status`, `pnpm service:stop` (finishes the current job first; add `-- -Force` to stop at once), `pnpm service:start` and `pnpm service:uninstall`.
 
 Limits to know about:
 

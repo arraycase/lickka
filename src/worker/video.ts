@@ -5,13 +5,25 @@
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { Frame } from "./screencast.js";
 
 const run = promisify(execFile);
-const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
-const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
+// FFMPEG_PATH, else a bundled build if the optional @ffmpeg-installer packages are installed,
+// else whatever "ffmpeg" is on the PATH (e.g. winget install Gyan.FFmpeg).
+const req = createRequire(import.meta.url);
+const bundled = (name: string) => {
+  try {
+    return (req(name) as { path?: string }).path ?? null;
+  } catch {
+    return null;
+  }
+};
+const FFMPEG = process.env.FFMPEG_PATH || bundled("@ffmpeg-installer/ffmpeg") || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || bundled("@ffprobe-installer/ffprobe") || "ffprobe";
 
 let available: Promise<boolean> | null = null;
 export function hasFfmpeg(): Promise<boolean> {
@@ -55,6 +67,39 @@ export async function toMp4(
     output,
   );
   await run(FFMPEG, args, { maxBuffer: 1 << 20 });
+}
+
+/**
+ * Encodes screencast frames into a 30 fps MP4, holding each frame for as long as it was on
+ * screen (the compositor only sends a frame when something repaints).
+ */
+export async function framesToMp4(frames: Frame[], end: number, output: string, opts: { maxWidth?: number; crf?: number } = {}) {
+  if (!frames.length) throw new Error("no frames");
+  const q = (f: string) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
+  const lines: string[] = [];
+  frames.forEach((f, i) => {
+    const next = i + 1 < frames.length ? frames[i + 1].t : end;
+    lines.push(q(f.file), `duration ${Math.max(1 / 60, next - f.t).toFixed(4)}`);
+  });
+  lines.push(q(frames[frames.length - 1].file)); // the concat demuxer needs the last file twice
+  const list = `${output}.txt`;
+  await fs.writeFile(list, lines.join("\n"));
+  try {
+    await run(
+      FFMPEG,
+      [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "concat", "-safe", "0", "-i", list, "-an",
+        "-vf", `fps=30,scale='min(${opts.maxWidth ?? 2880},iw)':-2:flags=lanczos,format=yuv420p`,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", String(opts.crf ?? 20),
+        "-movflags", "+faststart",
+        output,
+      ],
+      { maxBuffer: 1 << 20 },
+    );
+  } finally {
+    await fs.rm(list, { force: true });
+  }
 }
 
 /** One frame as PNG. */

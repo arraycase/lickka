@@ -80,6 +80,8 @@ export async function newContext(
   forUrl?: string,
   /** Record a video of every page into this folder, at this size; keep the site's own motion. */
   record?: { dir: string; size: { width: number; height: number } },
+  /** Recording options: render at this device scale (sharper video), with the site's motion on. */
+  opts: { scale?: number; motion?: boolean } = {},
 ): Promise<BrowserContext> {
   const browser = await getBrowser();
   const v = VIEWPORTS[vp];
@@ -87,13 +89,13 @@ export async function newContext(
     ...(record ? { recordVideo: record } : {}),
     storageState: forUrl ? authStatePath(forUrl) : undefined,
     viewport: v.viewport,
-    deviceScaleFactor: v.deviceScaleFactor,
+    deviceScaleFactor: opts.scale ?? v.deviceScaleFactor,
     isMobile: v.isMobile,
     hasTouch: v.hasTouch,
     userAgent: v.userAgent ?? DESKTOP_UA,
     colorScheme,
     // Screenshots want the page still; recordings want it as people see it.
-    reducedMotion: record ? "no-preference" : "reduce",
+    reducedMotion: record || opts.motion ? "no-preference" : "reduce",
     locale: "en-US",
     ignoreHTTPSErrors: true,
   });

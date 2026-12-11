@@ -148,11 +148,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
   const colourWords = item.styleTags.filter((t) => ["light", "dark", "colorful", "monochrome", "gradient", "pastel"].includes(t));
   const kindLabel =
     item.kind === "video"
-      ? item.type === "scroll"
-        ? "Scroll-through"
-        : item.type === "page-load"
-          ? "Page load"
-          : "Video"
+      ? ({ scroll: "Scroll-through", intro: "Page load", "scroll-reveal": "Scroll reveal", hover: "Hover", click: "Click", carousel: "Carousel", cursor: "Cursor", transition: "Page transition" } as Record<string, string>)[item.type ?? ""] ?? "Video"
       : item.kind === "screen"
         ? label(item.designType ?? (item.platform === "web" ? "website" : "app-screen"))
         : `${item.kind === "section" ? "Section" : "Element"} · ${label(item.type) || "—"}`;
@@ -174,7 +170,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
     ...(visualStyles.length ? ([["Style", <StackList items={visualStyles.map(label)} />]] as Array<[string, React.ReactNode]>) : []),
     ...(item.designType && item.kind === "screen" ? ([["Type", label(item.designType)]] as Array<[string, React.ReactNode]>) : []),
     ...(interaction?.did?.length
-      ? ([["Interaction", <StackList items={[...new Set(interaction.did.map((d) => ({ hover: "Hover effect", tab: "Tabs", open: "Accordion", next: "Carousel", cursor: "Cursor effect" })[d.split(":")[0]] ?? d))]} />]] as Array<[string, React.ReactNode]>)
+      ? ([["Interaction", <StackList items={[...new Set(interaction.did.map((d) => ({ hover: "Hover effect", tab: "Tabs", open: "Opens", next: "Carousel", cursor: "Cursor effect", back: "Back" } as Record<string, string>)[d.split(":")[0]] ?? d))]} />]] as Array<[string, React.ReactNode]>)
       : []),
     ...(item.duration ? ([["Duration", clock(item.duration)]] as Array<[string, React.ReactNode]>) : []),
     ...(ptW && ptH ? ([["Size", `${Math.round(ptW)} × ${Math.round(ptH)}${item.scale !== 1 ? ` @${item.scale}x` : ""}`]] as Array<[string, React.ReactNode]>) : []),

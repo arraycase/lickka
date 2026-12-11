@@ -23,9 +23,14 @@ const DESIGN_GROUPS: Group[] = [
 
 const VIDEO_GROUPS: Group[] = [
   { key: "all", label: "All", video: true },
-  { key: "page-load", label: "Page loads", kind: "video", type: "page-load" },
+  { key: "intro", label: "Page load", kind: "video", type: "intro" },
+  { key: "scroll-reveal", label: "Scroll reveal", kind: "video", type: "scroll-reveal" },
+  { key: "hover", label: "Hover", kind: "video", type: "hover" },
+  { key: "click", label: "Click", kind: "video", type: "click" },
+  { key: "carousel", label: "Carousel", kind: "video", type: "carousel" },
+  { key: "cursor", label: "Cursor", kind: "video", type: "cursor" },
+  { key: "transition", label: "Page transition", kind: "video", type: "transition" },
   { key: "scroll", label: "Scroll-throughs", kind: "video", type: "scroll" },
-  { key: "sections", label: "Section interactions", kind: "section", video: true },
   { key: "uploads", label: "Uploaded", kind: "video", type: "upload" },
   { key: "desktop", label: "Desktop", video: true, tag: "desktop" },
   { key: "mobile", label: "Mobile", video: true, tag: "mobile-web" },
@@ -41,7 +46,7 @@ const ILLUSTRATION_GROUPS: Group[] = [
 
 const COPY = {
   design: { title: "Design", subtitle: "Everything you saved: sites, apps, images and videos.", groups: DESIGN_GROUPS },
-  videos: { title: "Videos", subtitle: "Page loads, scroll-throughs, section interactions and clips you uploaded.", groups: VIDEO_GROUPS },
+  videos: { title: "Videos", subtitle: "Interactions recorded on real sites (page loads, scroll reveals, hovers, clicks, carousels, cursor effects, page transitions) and clips you uploaded.", groups: VIDEO_GROUPS },
   illustrations: { title: "Illustrations", subtitle: "Illustrations, 3D, posters and icons.", groups: ILLUSTRATION_GROUPS },
 };
 
