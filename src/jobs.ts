@@ -32,6 +32,8 @@ export interface ImportImagePayload {
   fidelity?: string;
   platform?: string;
   name?: string;
+  /** Videos and animated GIFs found: "ui-interaction" files them under UI interactions. */
+  videoType?: string;
 }
 
 export interface ProcessUploadPayload {
@@ -47,6 +49,11 @@ export interface ProcessUploadPayload {
   pageUrl?: string;
   /** Title to use instead of the file name. */
   title?: string;
+  /** Videos and animated GIFs: "ui-interaction" files them under UI interactions. */
+  videoType?: string;
+  /** A large file sent in parts: uploads/parts/<upload>/0..parts-1, joined into `key`. */
+  upload?: string;
+  parts?: number;
 }
 
 export interface EnrichPayload {

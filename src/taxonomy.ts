@@ -13,6 +13,24 @@ export const FIDELITIES = ["real-device", "design-file", "inspiration"] as const
 export type Fidelity = (typeof FIDELITIES)[number];
 
 export const ITEM_KINDS = ["screen", "section", "component", "video"] as const;
+
+/**
+ * What a video shows (its `type`). "ui-interaction" is an animation you saved or uploaded
+ * (Dribbble shots, GIFs, prototype recordings); the rest are recorded on captured websites.
+ */
+export const INTERACTION_TYPES = [
+  { slug: "ui-interaction", label: "UI animation (saved or uploaded)" },
+  { slug: "intro", label: "Page load" },
+  { slug: "scroll-reveal", label: "Scroll reveal" },
+  { slug: "hover", label: "Hover" },
+  { slug: "click", label: "Click" },
+  { slug: "carousel", label: "Carousel" },
+  { slug: "cursor", label: "Cursor effect" },
+  { slug: "transition", label: "Page transition" },
+  { slug: "scroll", label: "Full-page scroll-through" },
+  { slug: "upload", label: "Other uploaded clip" },
+] as const;
+export const INTERACTION_SLUGS = INTERACTION_TYPES.map((t) => t.slug) as [string, ...string[]];
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 export const SOURCE_KINDS = ["website", "image", "upload", "app", "figma"] as const;
@@ -448,6 +466,7 @@ export const PLAIN_STYLE_PROMPTS = [
 const LABELS = new Map<string, string>();
 for (const g of [...SCREEN_PATTERN_GROUPS, ...UI_ELEMENT_GROUPS, ...FLOW_GROUPS])
   for (const i of g.items) if (!LABELS.has(i.slug)) LABELS.set(i.slug, i.label);
+for (const i of INTERACTION_TYPES) if (!LABELS.has(i.slug)) LABELS.set(i.slug, i.label);
 
 export function labelOf(slug: string | null | undefined): string {
   if (!slug) return "";

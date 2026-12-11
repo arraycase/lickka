@@ -49,21 +49,38 @@ async function listImages() {
     $("images-status").textContent = "This page doesn't allow extensions to read it.";
     return;
   }
-  $("images-status").textContent = found.length
-    ? `${found.length} image${found.length === 1 ? "" : "s"}. Choose one to save it.`
-    : "No large images here. Try a screenshot instead.";
+  const videos = found.filter((x) => x.video).length;
+  const images = found.length - videos;
+  const parts = [images && `${images} image${images === 1 ? "" : "s"}`, videos && `${videos} video${videos === 1 ? "" : "s"}`].filter(Boolean);
+  $("images-status").textContent = found.length ? `${parts.join(" and ")}. Choose one to save it.` : "No large images or videos here. Try a screenshot instead.";
   const list = $("images");
   for (const img of found) {
     const li = document.createElement("li");
     const b = document.createElement("button");
     b.type = "button";
     b.className = "pick";
-    const name = img.alt || img.src.split("/").pop()?.split("?")[0] || "image";
-    b.setAttribute("aria-label", `Save ${name.slice(0, 80)}, ${img.w} by ${img.h}`);
-    const thumb = document.createElement("img");
-    thumb.src = img.src;
-    thumb.alt = "";
-    thumb.loading = "lazy";
+    const name = img.alt || (img.src || "").split("/").pop()?.split("?")[0] || (img.video ? "video" : "image");
+    b.setAttribute("aria-label", `Save ${img.video ? "video " : ""}${name.slice(0, 80)}, ${img.w} by ${img.h}`);
+    let thumb;
+    if (img.video && !img.poster && img.src) {
+      thumb = document.createElement("video");
+      thumb.src = img.src;
+      thumb.muted = true;
+      thumb.preload = "metadata";
+      thumb.setAttribute("aria-hidden", "true");
+    } else {
+      thumb = document.createElement("img");
+      thumb.src = img.video ? img.poster || "" : img.src;
+      thumb.alt = "";
+      thumb.loading = "lazy";
+    }
+    if (img.video) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.setAttribute("aria-hidden", "true");
+      badge.textContent = "Video";
+      b.append(badge);
+    }
     const size = document.createElement("span");
     size.className = "size";
     size.setAttribute("aria-hidden", "true");
@@ -80,12 +97,16 @@ async function saveOne(b, img) {
   b.dataset.state = "saving";
   $("images-status").textContent = "Saving…";
   // The background worker does the upload, so it finishes even if this popup closes.
-  const r = await chrome.runtime.sendMessage({ type: "save-image", tabId: tab.id, src: img.src, pageUrl: tab.url, title: img.alt || tab.title });
+  const r = img.video
+    ? img.src
+      ? await chrome.runtime.sendMessage({ type: "save-video", tabId: tab.id, src: img.src, pageUrl: tab.url, title: img.alt || tab.title })
+      : await chrome.runtime.sendMessage({ type: "save-video-at", tabId: tab.id, index: img.index })
+    : await chrome.runtime.sendMessage({ type: "save-image", tabId: tab.id, src: img.src, pageUrl: tab.url, title: img.alt || tab.title });
   try {
     if (!r?.ok) throw new Error(r?.error);
     b.dataset.state = "saved";
     b.setAttribute("aria-label", `${b.getAttribute("aria-label")}, saved`);
-    $("images-status").textContent = "Saved to your library.";
+    $("images-status").textContent = img.video && !img.src ? "Recording and saving in the page. Keep the tab open." : img.video ? "Saved to UI Interactions." : "Saved to your library.";
   } catch (e) {
     delete b.dataset.state;
     $("images-status").textContent = e.message || "Couldn't save that image.";
@@ -123,8 +144,20 @@ function collectImages() {
     const r = el.getBoundingClientRect();
     if (m && r.width >= MIN && r.height >= MIN) add(m[1], r.width, r.height, el.getAttribute("aria-label"));
   }
-  for (const v of document.querySelectorAll("video[poster]")) add(v.poster, v.videoWidth || v.clientWidth, v.videoHeight || v.clientHeight, "");
   const og = document.querySelector("meta[property='og:image']")?.getAttribute("content");
   if (og) add(og, 1200, 630, "Page preview image");
-  return [...seen.values()].sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 60);
+  // Videos come first: a file we can download, or a stream the page records (by index).
+  const videos = [];
+  document.querySelectorAll("video").forEach((v, index) => {
+    const w = v.videoWidth || v.clientWidth;
+    const h = v.videoHeight || v.clientHeight;
+    if (w < MIN || h < MIN) return;
+    const src = [v.currentSrc, v.src, ...Array.from(v.querySelectorAll("source"), (s) => s.src)].find(Boolean) || "";
+    const direct = src && !src.startsWith("blob:") ? new URL(src, location.href).href : null;
+    if (!src) return;
+    videos.push({ video: true, src: direct, index, poster: v.poster || "", w: Math.round(w), h: Math.round(h), alt: (v.getAttribute("aria-label") || v.title || "").trim() });
+  });
+  const seenVideo = new Set();
+  const uniqueVideos = videos.filter((v) => !v.src || (!seenVideo.has(v.src) && seenVideo.add(v.src)));
+  return [...uniqueVideos.slice(0, 20), ...[...seen.values()].sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 60)];
 }

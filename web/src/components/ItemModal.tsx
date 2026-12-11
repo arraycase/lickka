@@ -148,7 +148,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
   const colourWords = item.styleTags.filter((t) => ["light", "dark", "colorful", "monochrome", "gradient", "pastel"].includes(t));
   const kindLabel =
     item.kind === "video"
-      ? ({ scroll: "Scroll-through", intro: "Page load", "scroll-reveal": "Scroll reveal", hover: "Hover", click: "Click", carousel: "Carousel", cursor: "Cursor", transition: "Page transition" } as Record<string, string>)[item.type ?? ""] ?? "Video"
+      ? ({ scroll: "Scroll-through", intro: "Page load", "scroll-reveal": "Scroll reveal", hover: "Hover", click: "Click", carousel: "Carousel", cursor: "Cursor", transition: "Page transition", "ui-interaction": "UI animation", upload: "Uploaded clip" } as Record<string, string>)[item.type ?? ""] ?? "Video"
       : item.kind === "screen"
         ? label(item.designType ?? (item.platform === "web" ? "website" : "app-screen"))
         : `${item.kind === "section" ? "Section" : "Element"} · ${label(item.type) || "—"}`;
@@ -255,6 +255,20 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
                       }}
                     >
                       {videos.length ? "Record videos again" : "Record videos"}
+                    </MenuItem>
+                  )}
+                  {item.kind === "video" && (item.type === "ui-interaction" || item.type === "upload") && (
+                    <MenuItem
+                      icon={<PlayIcon />}
+                      onClick={async () => {
+                        close();
+                        const next = item.type === "ui-interaction" ? "upload" : "ui-interaction";
+                        await api(`/api/items/${item.id}`, { method: "PATCH", body: JSON.stringify({ type: next }) });
+                        refresh();
+                        toast(next === "ui-interaction" ? "Added to UI Interactions" : "Removed from UI Interactions (still under Videos)");
+                      }}
+                    >
+                      {item.type === "ui-interaction" ? "Remove from UI Interactions" : "Add to UI Interactions"}
                     </MenuItem>
                   )}
                   {isScreen && (

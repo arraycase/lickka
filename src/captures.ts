@@ -15,6 +15,8 @@ export interface CaptureRequest {
   flowType?: string;
   /** Website only: also cut out UI elements (buttons, cards, inputs…). Off by default. */
   uiElements?: boolean;
+  /** Image imports: what videos and animated GIFs found show. Default "ui-interaction". */
+  videoType?: "ui-interaction" | "upload";
 }
 
 /** Queues capture/import jobs for user-supplied URLs. */
@@ -57,6 +59,7 @@ export async function queueCaptures(body: CaptureRequest, max = 200) {
             allImages: body.allImages,
             fidelity: body.fidelity,
             platform: body.platform,
+            videoType: body.videoType === "upload" ? "upload" : "ui-interaction",
           }),
     );
   }

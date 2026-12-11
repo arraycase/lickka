@@ -67,6 +67,13 @@ const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 400 * 1024 * 1024;
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i;
+/** Large files arrive in parts: Netlify functions take request bodies up to 6 MB. */
+const PART_BYTES = 4 * 1024 * 1024;
+const MAX_PARTS = Math.ceil(MAX_VIDEO_BYTES / PART_BYTES);
+const UPLOAD_ID = /^up_[a-z0-9]{8,40}$/;
+/** What an uploaded video or animated GIF shows. */
+const VIDEO_TYPES = new Set(["ui-interaction", "upload"]);
+type ChunkedFile = { upload: string; name: string; type?: string; size: number; parts: number };
 
 export function createApp(deps: AppDeps = {}) {
   const app = new Hono<{ Variables: { auth: AuthResult } }>();
@@ -360,10 +367,36 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   /* --------------------------------------------------------- uploads */
+  // One part of a large file (see uploadFiles in the web app and the extension). The parts are
+  // joined by the worker once /api/uploads names the file.
+  app.put("/api/uploads/parts/:upload/:index", async (c) => {
+    const upload = c.req.param("upload");
+    const index = Number(c.req.param("index"));
+    if (!UPLOAD_ID.test(upload) || !Number.isInteger(index) || index < 0 || index >= MAX_PARTS) return c.json({ error: "bad part" }, 400);
+    const body = Buffer.from(await c.req.arrayBuffer());
+    if (!body.length || body.length > PART_BYTES) return c.json({ error: `Parts must be 1 byte to ${PART_BYTES} bytes` }, 413);
+    await getStorage().put(`uploads/parts/${upload}/${index}`, body, "application/octet-stream");
+    return c.json({ ok: true });
+  });
+
   app.post("/api/uploads", async (c) => {
     const form = await c.req.formData();
     const files = form.getAll("files").filter((f): f is File => typeof f === "object" && "arrayBuffer" in f);
-    if (!files.length) return c.json({ error: "No files" }, 400);
+    let chunked: ChunkedFile[] = [];
+    try {
+      const raw = form.get("chunked");
+      chunked = raw ? (JSON.parse(String(raw)) as ChunkedFile[]) : [];
+      if (!Array.isArray(chunked)) chunked = [];
+    } catch {
+      return c.json({ error: "chunked must be JSON" }, 400);
+    }
+    chunked = chunked.filter(
+      (f) => f && UPLOAD_ID.test(f.upload) && typeof f.name === "string" && Number.isInteger(f.parts) && f.parts > 0 && f.parts <= MAX_PARTS,
+    );
+    if (!files.length && !chunked.length) return c.json({ error: "No files" }, 400);
+    const rawVideoType = String(form.get("videoType") ?? "");
+    // Most videos and GIFs people save are UI animations; "upload" files them as other clips.
+    const videoType = VIDEO_TYPES.has(rawVideoType) ? rawVideoType : "ui-interaction";
     const fidelity = String(form.get("fidelity") ?? "inspiration");
     const platform = String(form.get("platform") ?? "unknown");
     const name = String(form.get("name") || `Upload ${new Date().toISOString().slice(0, 16).replace("T", " ")}`).trim();
@@ -401,7 +434,30 @@ export function createApp(deps: AppDeps = {}) {
       const ext = (f.name.match(isVideo ? VIDEO_EXT : IMAGE_EXT)?.[1] ?? (isVideo ? "mp4" : "png")).toLowerCase();
       const key = `uploads/${newId("itm")}.${ext}`;
       await storage.put(key, Buffer.from(await f.arrayBuffer()), f.type || contentTypeFor(key));
-      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position, pageUrl, title }));
+      jobIds.push(await enqueue("process_upload", { key, filename: f.name, sourceId, fidelity, platform, flowId, position, pageUrl, title, videoType }));
+    }
+    for (const [i, f] of chunked.entries()) {
+      const isVideo = (f.type ?? "").startsWith("video/") || VIDEO_EXT.test(f.name);
+      if (!isVideo && !((f.type ?? "").startsWith("image/") || IMAGE_EXT.test(f.name))) continue;
+      if (f.size > (isVideo ? MAX_VIDEO_BYTES : MAX_UPLOAD_BYTES)) continue;
+      const ext = (f.name.match(isVideo ? VIDEO_EXT : IMAGE_EXT)?.[1] ?? (isVideo ? "mp4" : "png")).toLowerCase();
+      const key = `uploads/${newId("itm")}.${ext}`;
+      jobIds.push(
+        await enqueue("process_upload", {
+          key,
+          filename: f.name,
+          sourceId,
+          fidelity,
+          platform,
+          flowId,
+          position: files.length + i,
+          pageUrl,
+          title,
+          videoType,
+          upload: f.upload,
+          parts: f.parts,
+        }),
+      );
     }
     return c.json({ sourceId, flowId, jobIds });
   });

@@ -31,9 +31,24 @@ const VIDEO_GROUPS: Group[] = [
   { key: "cursor", label: "Cursor", kind: "video", type: "cursor" },
   { key: "transition", label: "Page transition", kind: "video", type: "transition" },
   { key: "scroll", label: "Scroll-throughs", kind: "video", type: "scroll" },
-  { key: "uploads", label: "Uploaded", kind: "video", type: "upload" },
+  { key: "animations", label: "UI animations", kind: "video", type: "ui-interaction" },
+  { key: "uploads", label: "Other uploads", kind: "video", type: "upload" },
   { key: "desktop", label: "Desktop", video: true, tag: "desktop" },
   { key: "mobile", label: "Mobile", video: true, tag: "mobile-web" },
+];
+
+/** Interaction kinds: saved UI animations first, then what the recorder films on websites. */
+const INTERACTION_KINDS = ["ui-interaction", "intro", "scroll-reveal", "hover", "click", "carousel", "cursor", "transition"];
+const INTERACTION_GROUPS: Group[] = [
+  { key: "all", label: "All", kind: "video", type: INTERACTION_KINDS.join(",") },
+  { key: "animations", label: "UI animations", kind: "video", type: "ui-interaction" },
+  { key: "hover", label: "Hover", kind: "video", type: "hover" },
+  { key: "click", label: "Click", kind: "video", type: "click" },
+  { key: "intro", label: "Page load", kind: "video", type: "intro" },
+  { key: "scroll-reveal", label: "Scroll reveal", kind: "video", type: "scroll-reveal" },
+  { key: "carousel", label: "Carousel", kind: "video", type: "carousel" },
+  { key: "cursor", label: "Cursor", kind: "video", type: "cursor" },
+  { key: "transition", label: "Page transition", kind: "video", type: "transition" },
 ];
 
 const ILLUSTRATION_GROUPS: Group[] = [
@@ -48,9 +63,15 @@ const COPY = {
   design: { title: "Design", subtitle: "Everything you saved: sites, apps, images and videos.", groups: DESIGN_GROUPS },
   videos: { title: "Videos", subtitle: "Interactions recorded on real sites (page loads, scroll reveals, hovers, clicks, carousels, cursor effects, page transitions) and clips you uploaded.", groups: VIDEO_GROUPS },
   illustrations: { title: "Illustrations", subtitle: "Illustrations, 3D, posters and icons.", groups: ILLUSTRATION_GROUPS },
+  interactions: {
+    title: "UI Interactions",
+    subtitle: "Animations you saved or uploaded (videos and GIFs), and the hovers, clicks, page loads and reveals recorded on websites.",
+    groups: INTERACTION_GROUPS,
+  },
 };
+type Mode = keyof typeof COPY;
 
-export default function DesignPage({ mode = "design" }: { mode?: "design" | "videos" | "illustrations" }) {
+export default function DesignPage({ mode = "design" }: { mode?: Mode }) {
   const [sp, setSp] = useSearchParams();
   const { title, subtitle, groups } = COPY[mode];
   const { data: facets } = useApi<Facets>("/api/facets");
@@ -59,8 +80,15 @@ export default function DesignPage({ mode = "design" }: { mode?: "design" | "vid
   const g = groups.find((x) => x.key === key) ?? groups[0];
 
   const count = (x: Group) =>
-    x.kind === "video" && !x.design ? (facets?.kind.video ?? 0) : x.design ? x.design.reduce((n, d) => n + (facets?.design[d] ?? 0), 0) : undefined;
-  const visible = mode === "design" ? groups.filter((x) => x.key === "all" || (count(x) ?? 1) > 0) : groups;
+    x.kind === "video" && x.type
+      ? x.type.split(",").reduce((n, t) => n + (facets?.interaction?.[t] ?? 0), 0)
+      : x.kind === "video" && !x.design
+        ? (facets?.kind.video ?? 0)
+        : x.design
+          ? x.design.reduce((n, d) => n + (facets?.design[d] ?? 0), 0)
+          : undefined;
+  // Empty filters are hidden (before the counts arrive, all show).
+  const visible = mode === "design" || mode === "interactions" ? groups.filter((x) => x.key === "all" || x.key === key || !facets || (count(x) ?? 1) > 0) : groups;
 
   const kind = g.kind ?? (mode === "videos" ? undefined : "screen,video");
   const path = `/api/items${qs({ kind, design: g.design?.join(","), type: g.type, video: g.video ? "1" : undefined, tag: g.tag, sort, limit: 36 })}`;
@@ -75,7 +103,17 @@ export default function DesignPage({ mode = "design" }: { mode?: "design" | "vid
 
   return (
     <div className="pb-24">
-      <PageHeader title={title} subtitle={subtitle} />
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        actions={
+          mode === "interactions" ? (
+            <Button variant="primary" onClick={() => window.dispatchEvent(new CustomEvent("open-add", { detail: { tab: "upload" } }))}>
+              <PlusIcon size={15} /> Add animations
+            </Button>
+          ) : undefined
+        }
+      />
       <PillBar
         right={
           <SelectMenu
@@ -99,14 +137,16 @@ export default function DesignPage({ mode = "design" }: { mode?: "design" | "vid
       <div className="pt-3">
         {paged.rows.length === 0 && !paged.loading && (
           <Empty
-            title={mode === "videos" ? "No videos yet" : mode === "illustrations" ? "No illustrations yet" : "Nothing here yet"}
+            title={mode === "videos" ? "No videos yet" : mode === "illustrations" ? "No illustrations yet" : mode === "interactions" ? "No UI interactions yet" : "Nothing here yet"}
             action={
               <Button variant="primary" size="lg" onClick={() => window.dispatchEvent(new Event("open-add"))}>
                 <PlusIcon size={17} /> Add references
               </Button>
             }
           >
-            {mode === "videos"
+            {mode === "interactions"
+              ? "Upload or drop videos and GIFs of UI animations, save them from Dribbble or any site with the browser extension, or capture a website to record its hovers, clicks and page loads."
+              : mode === "videos"
               ? "Capture a website: we record a scroll-through at desktop and mobile size, and a clip of every section being used. Or upload your own video files."
               : mode === "illustrations"
                 ? "Upload images or import them from Dribbble, Behance or Pinterest pages: illustrations, 3D and posters are sorted here automatically."

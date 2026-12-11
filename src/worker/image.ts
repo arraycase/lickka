@@ -16,6 +16,12 @@ export async function imageInfo(buf: Buffer): Promise<ImageInfo> {
   return { width: m.width ?? 0, height: m.height ?? 0, format: m.format ?? "unknown" };
 }
 
+/** True for an image with more than one frame (an animated GIF or WebP). */
+export async function isAnimated(buf: Buffer): Promise<boolean> {
+  const m = await sharp(buf, { ...LIMIT, animated: true }).metadata().catch(() => null);
+  return (m?.pages ?? 1) > 1;
+}
+
 /**
  * Grid/card thumbnail: up to 720px wide (crisp at 2× in a ~360px card), tall images cropped
  * from the top to at most 1:2.25, so a whole phone screen (≈1:2.17) still fits.

@@ -48,9 +48,10 @@
         @keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
       }
     </style>
-    <button class="save" type="button"><img alt="" src="${chrome.runtime.getURL("icons/32.png")}">Save</button>
+    <button class="save" type="button"><img alt="" src="${chrome.runtime.getURL("icons/32.png")}"><span>Save</span></button>
     <div class="toast" role="status" aria-live="polite"></div>`;
   const button = root.querySelector(".save");
+  const label = button.querySelector("span");
   const toast = root.querySelector(".toast");
   (document.body || document.documentElement).appendChild(host);
 
@@ -73,13 +74,21 @@
     return m ? new URL(m[1], location.href).href : null;
   }
 
-  /** The image at a point, looking through transparent overlays sites put on top. */
+  /** A video's file: a direct URL, or null when it streams (blob:/MediaSource) and must be recorded. */
+  function videoSrc(v) {
+    const src = [v.currentSrc, v.src, ...Array.from(v.querySelectorAll("source"), (s) => s.src)].find(Boolean) || "";
+    return src && !src.startsWith("blob:") ? new URL(src, location.href).href : null;
+  }
+
+  /** The image or video at a point, looking through transparent overlays sites put on top. */
   function imageAt(x, y) {
     for (const el of document.elementsFromPoint(x, y)) {
       if (el === host) continue;
       const r = el.getBoundingClientRect();
       if (r.width < MIN || r.height < MIN) continue;
       if (el instanceof HTMLImageElement && (el.currentSrc || el.src)) return { el, src: bestSrc(el), alt: el.alt };
+      if (el instanceof HTMLVideoElement && (el.currentSrc || el.src || el.querySelector("source")))
+        return { el, src: videoSrc(el), video: true, alt: el.getAttribute("aria-label") || el.title || "" };
       if (el instanceof HTMLVideoElement && el.poster) return { el, src: el.poster, alt: "" };
       const bg = bgImage(el);
       if (bg && !bg.startsWith("data:image/svg")) return { el, src: bg, alt: el.getAttribute("aria-label") || "" };
@@ -98,7 +107,9 @@
     button.style.left = `${Math.max(8, r.left + 10)}px`;
     button.style.top = `${Math.max(8, r.top + 10)}px`;
     button.style.display = "inline-flex";
-    button.setAttribute("aria-label", target.alt ? `Save image: ${target.alt.slice(0, 80)}` : "Save image to Design Library");
+    const what = target.video ? "video" : "image";
+    label.textContent = target.video ? "Save video" : "Save";
+    button.setAttribute("aria-label", target.alt ? `Save ${what}: ${target.alt.slice(0, 80)}` : `Save ${what} to Design Library`);
   }
   function hide() {
     button.style.display = "none";
@@ -132,10 +143,69 @@
     e.preventDefault();
     e.stopPropagation();
     if (!current) return;
-    const { src, alt } = current;
+    const target = current;
     hide();
-    chrome.runtime.sendMessage({ type: "save-image", src: await shareable(src), pageUrl: location.href, title: alt || document.title });
+    const title = target.alt || document.title;
+    if (target.video) return saveVideo(target.el, target.src, title);
+    chrome.runtime.sendMessage({ type: "save-image", src: await shareable(target.src), pageUrl: location.href, title });
   });
+
+  /** A video file is downloaded by the extension; a streamed one is recorded here first. */
+  async function saveVideo(v, src, title) {
+    if (src) return chrome.runtime.sendMessage({ type: "save-video", src, pageUrl: location.href, title });
+    try {
+      showToast("busy", "Recording the video (up to 15 seconds)…");
+      const data = await recordVideo(v);
+      chrome.runtime.sendMessage({ type: "save-video", src: data, pageUrl: location.href, title });
+    } catch (e) {
+      showToast("error", e.message || "Couldn't record that video.");
+    }
+  }
+
+  /**
+   * Records a streaming video as it plays (muted, from the start when it is short), up to
+   * 15 seconds, and returns it as a data URL. Sites that stream from another origin block this.
+   */
+  async function recordVideo(v, maxSeconds = 15) {
+    const stream = v.captureStream?.();
+    if (!stream) throw new Error("This browser can't record that video.");
+    const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+    } catch {
+      throw new Error("This site doesn't allow recording its video. Try a screen recording instead.");
+    }
+    const chunks = [];
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const { paused, muted } = v;
+    const finite = Number.isFinite(v.duration) && v.duration > 0;
+    const seconds = finite ? Math.min(v.duration, maxSeconds) : maxSeconds;
+    v.muted = true;
+    if (finite && v.duration <= maxSeconds) v.currentTime = 0;
+    await v.play().catch(() => {});
+    const stopped = new Promise((res, rej) => {
+      recorder.onstop = res;
+      recorder.onerror = (e) => rej(new Error(e.error?.message || "Recording failed."));
+    });
+    try {
+      recorder.start(500);
+    } catch {
+      throw new Error("This site doesn't allow recording its video. Try a screen recording instead.");
+    }
+    await new Promise((r) => setTimeout(r, seconds * 1000 + 250));
+    recorder.stop();
+    await stopped;
+    v.muted = muted;
+    if (paused) v.pause();
+    const blob = new Blob(chunks, { type: "video/webm" });
+    if (blob.size < 1000) throw new Error("Nothing was recorded. Play the video, then try again.");
+    return await new Promise((res) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.readAsDataURL(blob);
+    });
+  }
 
   /** blob: URLs only exist in this page, so turn them into data URLs the extension can read. */
   async function shareable(src) {
@@ -156,16 +226,35 @@
   /* ------------------------------------------------------------ messages from the extension */
 
   let toastTimer;
+  function showToast(kind, text) {
+    toast.textContent = text;
+    toast.dataset.kind = kind;
+    toast.style.display = "block";
+    clearTimeout(toastTimer);
+    if (kind !== "busy") toastTimer = setTimeout(() => (toast.style.display = "none"), kind === "error" ? 8000 : 4000);
+  }
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "toast") {
-      toast.textContent = msg.text;
-      toast.dataset.kind = msg.kind;
-      toast.style.display = "block";
-      clearTimeout(toastTimer);
-      if (msg.kind !== "busy") toastTimer = setTimeout(() => (toast.style.display = "none"), msg.kind === "error" ? 8000 : 4000);
+      showToast(msg.kind, msg.text);
+    } else if (msg.type === "video-under-cursor") {
+      // Right-click → Save video: the video file, or record it when it streams.
+      const found = imageAt(lastContext.x, lastContext.y);
+      if (!found?.video) return reply(null);
+      saveVideo(found.el, found.src, found.alt || document.title).then(() => reply(true));
+      return true;
+    } else if (msg.type === "save-video-at") {
+      // From the popup: the nth video on the page.
+      const v = document.querySelectorAll("video")[msg.index];
+      if (!v) return reply(false);
+      saveVideo(v, videoSrc(v), v.getAttribute("aria-label") || v.title || document.title).then(() => reply(true));
+      return true;
     } else if (msg.type === "image-under-cursor") {
       const found = imageAt(lastContext.x, lastContext.y);
       if (!found) return reply(null);
+      if (found.video) {
+        saveVideo(found.el, found.src, found.alt || document.title);
+        return reply({ handled: true });
+      }
       shareable(found.src).then((src) => reply({ src, alt: found.alt }));
       return true;
     } else if (msg.type === "blob-to-data") {

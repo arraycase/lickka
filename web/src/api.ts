@@ -239,7 +239,7 @@ export interface Taxonomy {
 }
 
 export type Facets = Record<
-  "pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style" | "design" | "review" | "kind",
+  "pattern" | "element" | "ui" | "flow" | "category" | "platform" | "style" | "design" | "review" | "kind" | "interaction",
   Record<string, number>
 >;
 
@@ -268,7 +268,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const authorization = await authHeader(getToken());
   if (authorization) headers.set("authorization", authorization);
-  if (init.body && !(init.body instanceof FormData)) headers.set("content-type", "application/json");
+  if (init.body && !(init.body instanceof FormData) && !(init.body instanceof Blob) && !headers.has("content-type")) headers.set("content-type", "application/json");
   const res = await fetch(path, { ...init, headers });
   if (res.status === 401) {
     window.dispatchEvent(new Event("auth-required"));
@@ -296,3 +296,60 @@ export const fileUrl = (url: string | null | undefined) => {
   const t = getToken();
   return t && url.includes("/files/") ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : url;
 };
+
+/* ------------------------------------------------------------------ uploads */
+
+/** Netlify functions take request bodies up to 6 MB, so files go up in parts of at most this. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** Small files ride along in the main request until it reaches this size. */
+const INLINE_BUDGET = 4 * 1024 * 1024;
+
+export const isVideoFile = (f: File) => f.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
+export const isGifFile = (f: File) => f.type === "image/gif" || /\.gif$/i.test(f.name);
+
+const uploadId = () => `up_${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 20)}`;
+
+/**
+ * Uploads files of any size: small ones in the form itself, large ones (long videos) in
+ * 4 MB parts first. `fields` are the form fields of POST /api/uploads (name, platform…).
+ */
+export async function uploadFiles(
+  files: File[],
+  fields: Record<string, string | undefined>,
+  onProgress?: (sent: number, total: number) => void,
+): Promise<{ sourceId: string; flowId?: string; jobIds: string[] }> {
+  const total = files.reduce((n, f) => n + f.size, 0);
+  let sent = 0;
+  let inline = 0;
+  const fd = new FormData();
+  const chunked: Array<{ upload: string; name: string; type: string; size: number; parts: number }> = [];
+  for (const f of files) {
+    if (f.size <= PART_BYTES && inline + f.size <= INLINE_BUDGET) {
+      fd.append("files", f);
+      inline += f.size;
+      continue;
+    }
+    const upload = uploadId();
+    const parts = Math.max(1, Math.ceil(f.size / PART_BYTES));
+    for (let i = 0; i < parts; i++) {
+      const body = f.slice(i * PART_BYTES, Math.min(f.size, (i + 1) * PART_BYTES));
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await api(`/api/uploads/parts/${upload}/${i}`, { method: "PUT", body, headers: { "content-type": "application/octet-stream" } });
+          break;
+        } catch (e) {
+          if (attempt >= 3 || (e instanceof ApiError && e.status < 500 && e.status !== 429)) throw e;
+          await new Promise((r) => setTimeout(r, 1000 * attempt));
+        }
+      }
+      sent += body.size;
+      onProgress?.(sent, total);
+    }
+    chunked.push({ upload, name: f.name, type: f.type, size: f.size, parts });
+  }
+  for (const [k, v] of Object.entries(fields)) if (v) fd.set(k, v);
+  if (chunked.length) fd.set("chunked", JSON.stringify(chunked));
+  const r = await api<{ sourceId: string; flowId?: string; jobIds: string[] }>("/api/uploads", { method: "POST", body: fd });
+  onProgress?.(total, total);
+  return r;
+}

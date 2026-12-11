@@ -179,16 +179,25 @@ An agent connected there only sees that project's references, and the brief is s
 
 | tool | what it does |
 |---|---|
-| `search_designs` | text and visual search with filters (kind including `video`, `has_video`, platform, design type, screen pattern, UI element, app category, fidelity, styles). Results carry `video_url` when there is a recording |
+| `search_designs` | text and visual search with filters (kind including `video`, `has_video`, `interaction`, platform, design type, screen pattern, UI element, app category, fidelity, styles). `interaction` finds UI interaction videos: `ui-interaction` (saved/uploaded animations), `hover`, `click`, `intro`, `scroll-reveal`, `carousel`, `cursor`, `transition`, or `any`. Results carry `video_url` and the interaction kind when there is a recording |
 | `get_design` | full detail plus the image itself, so the agent sees it: CSS, HTML, tokens, colours, sections, components, its app and the flows it is in |
 | `find_similar` | visually similar items |
 | `list_apps` / `get_app` | apps and sites with category, versions, screens, flows, design tokens / CSS variables and, for sites, the section library grouped by type |
 | `list_flows` / `get_flow` | flows (onboarding, checkout…) and their ordered steps, with step images |
-| `capture` | queue a website capture (optionally as a named flow) or image import |
+| `capture` | queue a website capture (optionally as a named flow) or an image import; image imports also take video and GIF links and pages with video shots (Dribbble, Behance) |
+| `upload_media` | add images, GIFs or videos sent inline as base64 (up to 3 MB each); videos and animated GIFs go to UI Interactions |
 | `job_status` | progress of queued captures |
 | `list_collections` / `save_to_collection` | organise references (a collection is created on first use) |
 | `list_projects` / `get_project` | projects, their brief, collections and apps |
 | `library_overview` | counts and facets, so an agent knows what is there |
+
+`library_overview` also counts interaction videos by kind.
+
+### UI Interactions
+
+The **UI Interactions** page collects animations: videos and animated GIFs you upload, drop or save with the browser extension, plus the hovers, clicks, page loads, scroll reveals, carousels, cursor effects and page transitions recorded on captured websites. Uploads of any size work (large files go up in 4 MB parts, up to 400 MB a video). Animated GIFs are turned into videos. Choose "Other clips" when uploading, or use the item's menu, to keep a video out of UI Interactions (it stays under Videos).
+
+The browser extension (1.1) saves videos too: hover a video and click **Save video**, right-click it, or pick it in the toolbar popup. Videos that stream (no file to download) are recorded in the page for up to 15 seconds. After pulling, reload the extension in `chrome://extensions`.
 
 Example prompts: *"Find three pricing sections with a highlighted middle plan and build ours in the same spirit"*, *"Get the button specs from the Orbit capture and turn them into Tailwind classes"*.
 

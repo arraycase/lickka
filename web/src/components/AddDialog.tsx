@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, type App } from "../api";
+import { api, isGifFile, isVideoFile, uploadFiles, type App } from "../api";
 import { useApi } from "../hooks";
 import { useTaxonomy } from "../taxonomy";
 import { ImageIcon } from "./icons";
 import { Button, Dialog, Segmented, Tabs, cx, toast } from "./ui";
 
-type Tab = "website" | "image" | "upload";
+export type Tab = "website" | "image" | "upload";
 
 const parseUrls = (s: string) =>
   s
@@ -16,10 +16,21 @@ const parseUrls = (s: string) =>
 const field = "glass-well w-full rounded-xl px-3.5 text-[14px] ring-ink/10 placeholder:text-faint focus:bg-white focus:ring-2";
 const labelCls = "mb-1.5 block text-[13px] font-medium";
 
-export function AddDialog({ open, onClose, defaultApp }: { open: boolean; onClose: () => void; defaultApp?: App | null }) {
+export function AddDialog({
+  open,
+  onClose,
+  defaultApp,
+  initialTab,
+}: {
+  open: boolean;
+  onClose: () => void;
+  defaultApp?: App | null;
+  initialTab?: Tab;
+}) {
   const [tab, setTab] = useState<Tab>("website");
   useEffect(() => {
-    if (open && defaultApp && defaultApp.platform !== "web") setTab("upload");
+    if (open && initialTab) setTab(initialTab);
+    else if (open && defaultApp && defaultApp.platform !== "web") setTab("upload");
   }, [open]);
   return (
     <Dialog open={open} onClose={onClose} width={640} labelledBy="add-dialog-title">
@@ -323,7 +334,7 @@ function ImageForm({ onDone }: { onDone: () => void }) {
           </p>
         )}
         <p id="add-image-urls-hint" className="mt-1.5 text-xs text-muted">
-          Pinterest, Dribbble and Behance images are upgraded to the largest size. For pages behind a login, run{" "}
+          Pinterest, Dribbble and Behance images are upgraded to the largest size. Video shots and animated GIFs are saved as videos under UI Interactions. For pages behind a login, run{" "}
           <code className="glass-well rounded px-1">pnpm cli login &lt;site&gt;</code> once.
         </p>
       </div>
@@ -376,14 +387,17 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [error, setError] = useState("");
+  const [videoType, setVideoType] = useState("ui-interaction");
+  const [progress, setProgress] = useState("");
   const existing = apps?.apps.find((a) => a.name.toLowerCase() === name.trim().toLowerCase() && a.platform === platform);
 
   const add = (list: FileList | File[]) =>
     setFiles((p) => [
       ...p,
-      ...Array.from(list).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(png|jpe?g|webp|heic|avif|mp4|mov|webm|m4v)$/i.test(f.name)),
+      ...Array.from(list).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(png|jpe?g|webp|gif|heic|avif|mp4|mov|webm|m4v)$/i.test(f.name)),
     ]);
-  const videoCount = files.filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(f.name)).length;
+  const videoCount = files.filter(isVideoFile).length;
+  const motionCount = files.filter((f) => isVideoFile(f) || isGifFile(f)).length;
   const noun = (n: number) => (videoCount === n ? (n === 1 ? "video" : "videos") : videoCount ? "files" : n === 1 ? "image" : "images");
 
   return (
@@ -396,22 +410,29 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
         if (problem) return;
         setBusy(true);
         try {
-          const fd = new FormData();
-          [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).forEach((f) => fd.append("files", f));
-          fd.set("fidelity", fidelity);
-          fd.set("platform", platform);
-          if (name.trim()) fd.set("name", name.trim());
-          if (category) fd.set("category", category);
-          if (asFlow && flowName.trim()) {
-            fd.set("flowName", flowName.trim());
-            if (flowType) fd.set("flowType", flowType);
-          }
-          await api("/api/uploads", { method: "POST", body: fd });
-          toast(`Uploading ${files.length} ${noun(files.length)} — see Activity`);
+          const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          const flow = asFlow && flowName.trim();
+          await uploadFiles(
+            sorted,
+            {
+              fidelity,
+              platform,
+              name: name.trim() || undefined,
+              category: category || undefined,
+              flowName: flow ? flowName.trim() : undefined,
+              flowType: flow && flowType ? flowType : undefined,
+              videoType: motionCount ? videoType : undefined,
+            },
+            (sent, total) => setProgress(total > 8 * 1024 * 1024 ? `${Math.round((sent / total) * 100)}%` : ""),
+          );
+          toast(`Uploaded ${files.length} ${noun(files.length)}. Processing shows in Activity`);
           window.dispatchEvent(new Event("jobs-changed"));
           onDone();
+        } catch (err) {
+          setError(`Upload failed: ${(err as Error).message.slice(0, 160)}`);
         } finally {
           setBusy(false);
+          setProgress("");
         }
       }}
     >
@@ -432,13 +453,13 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
         <input
           type="file"
           multiple
-          aria-label="Choose screenshots, illustrations or videos"
+          aria-label="Choose screenshots, illustrations, GIFs or videos"
           accept="image/*,video/mp4,video/quicktime,video/webm"
           className="sr-only"
           onChange={(e) => e.target.files && add(e.target.files)} />
         <ImageIcon className="text-muted" />
-        <div aria-live="polite" className="text-[14px] font-medium">{files.length ? `${files.length} ${noun(files.length)} selected` : "Drop screenshots, illustrations or videos"}</div>
-        <div className="text-xs text-muted">PNG, JPG, WebP, MP4, MOV, WebM — device screenshots keep exact sizes (@2x/@3x detected)</div>
+        <div aria-live="polite" className="text-[14px] font-medium">{files.length ? `${files.length} ${noun(files.length)} selected` : "Drop screenshots, illustrations, GIFs or videos"}</div>
+        <div className="text-xs text-muted">PNG, JPG, WebP, GIF, MP4, MOV, WebM (videos up to 400 MB). Device screenshots keep exact sizes (@2x/@3x detected)</div>
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -496,6 +517,23 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
           />
         </div>
       </div>
+      {motionCount > 0 && (
+        <div>
+          <div className={labelCls} aria-hidden>
+            {motionCount === 1 ? "This video or GIF is" : "These videos and GIFs are"}
+          </div>
+          <Segmented
+            label="Videos and GIFs are"
+            value={videoType}
+            onChange={setVideoType}
+            options={[
+              { value: "ui-interaction", label: "UI interactions" },
+              { value: "upload", label: "Other clips" },
+            ]}
+          />
+          <p className="mt-1 text-xs text-muted">UI interactions are listed under UI Interactions; every video is also under Videos.</p>
+        </div>
+      )}
       {files.length > 1 && (
         <FlowFields
           on={asFlow}
@@ -514,7 +552,7 @@ function UploadForm({ onDone, defaultApp }: { onDone: () => void; defaultApp?: A
           </p>
         )}
         <Button type="submit" variant="primary" size="lg" disabled={busy}>
-          Upload {files.length > 0 ? `${files.length} ${noun(files.length)}` : ""}
+          {busy ? `Uploading${progress ? ` ${progress}` : "…"}` : `Upload ${files.length > 0 ? `${files.length} ${noun(files.length)}` : ""}`}
         </Button>
       </div>
     </form>

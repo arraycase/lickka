@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { uploadFiles } from "../api";
 import { ImageIcon } from "./icons";
 import { toast } from "./ui";
 
@@ -69,7 +69,7 @@ export function GlobalDrop() {
         <ImageIcon className="text-ink" />
         <div className="text-[18px] font-semibold tracking-tight">Drop to add to your library</div>
         <div className="max-w-sm text-[13px] text-muted">
-          Images and videos are uploaded and tagged automatically: design type, style, and with Claude, patterns and UI elements.
+          Images, GIFs and videos are uploaded and tagged automatically. Videos and animated GIFs go to UI Interactions.
         </div>
       </div>
     </div>
@@ -83,16 +83,26 @@ async function upload(dropped: File[]) {
     toast(skipped ? "Only images and videos can be added" : "Nothing to add");
     return;
   }
-  const fd = new FormData();
-  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).forEach((f) => fd.append("files", f));
-  fd.set("fidelity", "inspiration");
-  fd.set("platform", "unknown");
-  fd.set("name", `Dropped ${new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
+  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const videos = files.filter(isVideo).length;
   const noun = videos === files.length ? (files.length === 1 ? "video" : "videos") : videos ? "files" : files.length === 1 ? "image" : "images";
   toast(`Uploading ${files.length} ${noun}…`);
   try {
-    await api("/api/uploads", { method: "POST", body: fd });
+    let shown = 0;
+    await uploadFiles(
+      files,
+      {
+        fidelity: "inspiration",
+        platform: "unknown",
+        name: `Dropped ${new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`,
+        // Dropped videos and GIFs are filed as UI interactions; change it on the item if not.
+        videoType: "ui-interaction",
+      },
+      (sent, total) => {
+        const pct = Math.floor((sent / total) * 10) * 10;
+        if (total > 8 * 1024 * 1024 && pct > shown && pct < 100) toast(`Uploading ${files.length} ${noun}… ${(shown = pct)}%`);
+      },
+    );
     toast(`Added ${files.length} ${noun} — tagging in the background${skipped ? ` (${skipped} skipped)` : ""}`);
     window.dispatchEvent(new Event("jobs-changed"));
   } catch (err) {

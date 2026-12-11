@@ -26,9 +26,18 @@ import {
   SCREEN_PATTERNS,
   STYLE_TAGS,
   DESIGN_TYPES,
+  INTERACTION_SLUGS,
+  INTERACTION_TYPES,
   UI_ELEMENTS,
   labelOf,
 } from "../taxonomy.js";
+import { upsertSource } from "../lib/sources.js";
+import { newId } from "../lib/ids.js";
+
+const INTERACTION_LABEL = new Map<string, string>(INTERACTION_TYPES.map((t) => [t.slug, t.label]));
+/** Agents send files inline (base64); Netlify functions take request bodies up to 6 MB. */
+const MAX_INLINE_BYTES = 3 * 1024 * 1024; // ~4 MB once base64-encoded
+const MEDIA_EXT = /\.(png|jpe?g|webp|gif|avif|mp4|mov|webm|m4v)$/i;
 
 export interface McpDeps {
   embedText?: (q: string) => Promise<number[] | null>;
@@ -53,6 +62,17 @@ function brief(i: ItemDto & { similarity?: number }) {
       ? (({ layout, columns, background, theme, align }) => ({ layout, columns, background, theme, align }))(
           (i.tokens as { section: Record<string, unknown> }).section,
         )
+      : {}),
+    ...(i.kind === "video" && i.type
+      ? {
+          interaction_kind: i.type,
+          interaction_label: INTERACTION_LABEL.get(i.type) ?? labelOf(i.type),
+          ...((i.tokens as { interaction?: { label?: string; did?: string[] } }).interaction
+            ? (({ label, did }) => ({ interaction_target: label ?? null, interaction_steps: (did ?? []).slice(0, 8) }))(
+                (i.tokens as { interaction: { label?: string; did?: string[] } }).interaction,
+              )
+            : {}),
+        }
       : {}),
     ...(i.videoUrl
       ? {
@@ -193,7 +213,13 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
         kind: z
           .enum(ITEM_KINDS)
           .optional()
-          .describe("screen, section, component, or video (scroll-throughs of captured sites and uploaded clips)"),
+          .describe("screen, section, component, or video (recorded website interactions, saved UI animations and uploaded clips)"),
+        interaction: z
+          .enum(["any", ...INTERACTION_SLUGS])
+          .optional()
+          .describe(
+            `Videos of a UI interaction (implies kind=video). 'any' = every interaction kind. ${INTERACTION_TYPES.map((t) => `${t.slug}: ${t.label}`).join("; ")}`,
+          ),
         has_video: z.boolean().optional().describe("Only items with a recording: videos, and page sections with a clip of them being used (hover, tabs, carousels)"),
         platform: z.enum(PLATFORMS).optional(),
         fidelity: z.enum(FIDELITIES).optional().describe("real-device / design-file = measurable; inspiration = mood only"),
@@ -228,13 +254,14 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
       const scope = await scopeOf(a.project);
       if (scope.error) return fail(scope.error);
       const embedding = a.query && deps.embedText ? await deps.embedText(a.query) : null;
+      const interactionTypes = a.interaction === "any" ? INTERACTION_SLUGS.filter((t) => t !== "upload") : a.interaction ? [a.interaction] : undefined;
       const r = await searchItems({
         q: a.query,
-        kind: a.kind,
+        kind: interactionTypes ? "video" : a.kind,
         hasVideo: a.has_video,
         platform: a.platform,
         fidelity: a.fidelity,
-        type: a.type,
+        type: interactionTypes ?? a.type,
         pattern: a.pattern,
         element: a.element,
         category: a.category,
@@ -470,7 +497,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
     {
       title: "Capture new references",
       description:
-        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections and tokens, plus UI elements only when ui_elements=true; give flow_name to save several URLs, in order, as a flow. kind='image' imports the main image from an image page or direct image URL (Dribbble shot, Pinterest pin, Behance, any page). Returns job ids; poll with job_status.",
+        "Queue captures of URLs you were explicitly given. kind='website' captures full pages (desktop/tablet/mobile) with sections and tokens, plus UI elements only when ui_elements=true; give flow_name to save several URLs, in order, as a flow. kind='image' imports the main image or video from an image page or a direct image, GIF or video URL (Dribbble shot, Pinterest pin, Behance, any page); videos and animated GIFs are saved as videos, filed as UI interactions unless video_type='upload'. Returns job ids; poll with job_status.",
       inputSchema: {
         urls: z.array(z.string()).describe("URLs to capture"),
         kind: z.enum(["website", "image"]),
@@ -478,7 +505,11 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
         color_scheme: z.enum(["light", "dark", "both"]).optional(),
         flow_name: z.string().optional().describe("kind=website: save the URLs as a flow, e.g. 'Signup'"),
         flow_type: z.string().optional().describe(`Flow type: ${FLOW_TYPES.join(", ")}`),
-        all_images: z.boolean().optional().describe("kind=image: import every large image on the page"),
+        all_images: z.boolean().optional().describe("kind=image: import every large image and video on the page"),
+        video_type: z
+          .enum(["ui-interaction", "upload"])
+          .optional()
+          .describe("kind=image: videos and animated GIFs are UI interactions (default) or other clips ('upload')"),
         fidelity: z.enum(FIDELITIES).optional().describe("kind=image: defaults to inspiration"),
         platform: z.enum(PLATFORMS).optional(),
         ui_elements: z
@@ -500,6 +531,7 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
           fidelity: a.fidelity,
           platform: a.platform,
           uiElements: a.ui_elements,
+          videoType: a.video_type,
         },
         50,
       );
@@ -607,11 +639,78 @@ export function createMcpServer(deps: McpDeps = {}, opts: McpOptions = {}) {
             platforms: f.platform,
             styles: f.style,
             design_types: f.design,
+            interaction_videos: Object.fromEntries(
+              Object.entries(f.interaction)
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, v]) => [k, { label: INTERACTION_LABEL.get(k) ?? labelOf(k), count: v }]),
+            ),
           }),
         ],
       };
     },
   );
 
+  server.registerTool(
+    "upload_media",
+    {
+      title: "Upload images, GIFs or videos",
+      description:
+        "Add files you were given to the library, sent inline as base64 (up to 3 MB each; for bigger files use the web app or the browser extension, or capture kind='image' with a URL). Images become screens and are tagged automatically; videos and animated GIFs become videos, filed as UI interactions unless video_type='upload'. Returns job ids; poll with job_status.",
+      inputSchema: {
+        files: z
+          .array(z.object({ filename: z.string().describe("With extension: png, jpg, webp, gif, avif, mp4, mov, webm or m4v"), data_base64: z.string() }))
+          .min(1)
+          .max(10),
+        title: z.string().optional(),
+        page_url: z.string().optional().describe("Where the files come from, if anywhere"),
+        name: z.string().optional().describe("App or site to file them under; defaults to the page's domain, or 'Uploaded by agents'"),
+        video_type: z.enum(["ui-interaction", "upload"]).optional(),
+        platform: z.enum(PLATFORMS).optional(),
+      },
+    },
+    async (a) => {
+      let domain = "";
+      try {
+        domain = a.page_url ? new URL(a.page_url).hostname.replace(/^www\./, "") : "";
+      } catch {
+        return fail("page_url is not a URL");
+      }
+      const files = a.files.map((f) => ({ ...f, body: Buffer.from(f.data_base64, "base64") }));
+      for (const f of files) {
+        if (!MEDIA_EXT.test(f.filename)) return fail(`${f.filename}: only png, jpg, webp, gif, avif, mp4, mov, webm and m4v files`);
+        if (!f.body.length) return fail(`${f.filename}: empty or not base64`);
+        if (f.body.length > MAX_INLINE_BYTES) return fail(`${f.filename}: over 3 MB; upload it in the web app or pass a URL to capture`);
+      }
+      const name = a.name?.trim() || domain || "Uploaded by agents";
+      const sourceId = await upsertSource({ kind: "upload", name, domain: domain || name.toLowerCase(), platform: a.platform ?? "unknown", fidelity: "inspiration" });
+      const storage = getStorage();
+      const jobIds: string[] = [];
+      for (const [position, f] of files.entries()) {
+        const ext = f.filename.match(MEDIA_EXT)![1].toLowerCase();
+        const key = `uploads/${newId("itm")}.${ext}`;
+        await storage.put(key, f.body, contentTypeOf(ext));
+        jobIds.push(
+          await enqueue("process_upload", {
+            key,
+            filename: f.filename,
+            sourceId,
+            fidelity: "inspiration",
+            platform: a.platform ?? "unknown",
+            position,
+            pageUrl: a.page_url && /^https?:\/\//i.test(a.page_url) ? a.page_url : undefined,
+            title: a.title,
+            videoType: a.video_type ?? "ui-interaction",
+          }),
+        );
+      }
+      return { content: [json({ queued: jobIds.length, job_ids: jobIds, app_id: sourceId, note: "Processing runs on the capture worker; check job_status." })] };
+    },
+  );
+
   return server;
+}
+
+function contentTypeOf(ext: string): string {
+  const video: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+  return video[ext] ?? `image/${ext === "jpg" ? "jpeg" : ext}`;
 }

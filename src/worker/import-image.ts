@@ -2,7 +2,7 @@ import type { APIRequestContext } from "playwright";
 import { enqueue, type ImportImagePayload } from "../jobs.js";
 import { newContext } from "./browser.js";
 import { normaliseUrl } from "./capture-website.js";
-import { imageInfo } from "./image.js";
+import { imageInfo, isAnimated } from "./image.js";
 import { createVideoItem } from "./import-video.js";
 import { createItemFromImage, detectScale, domainOf, findDuplicate, upsertSource } from "./pipeline.js";
 
@@ -10,6 +10,8 @@ const MIN_SIDE = 300;
 
 interface Candidate {
   url: string;
+  /** A <video> on the page (Dribbble and Behance shots are often videos). */
+  video?: boolean;
   width: number;
   height: number;
   alt: string;
@@ -57,6 +59,7 @@ export async function importImage(
         fidelity: p.fidelity ?? "inspiration",
         title: decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "").replace(/\.[a-z0-9]+$/i, "") || domain,
         pageUrl: url,
+        type: p.videoType ?? "upload",
       });
       return { sourceId, created: [id], duplicates };
     }
@@ -87,9 +90,43 @@ export async function importImage(
 
     let i = 0;
     for (const c of candidates) {
-      await progress(`Downloading image ${++i}/${candidates.length}`);
+      await progress(`Downloading ${c.video ? "video" : "image"} ${++i}/${candidates.length}`);
+      if (c.video) {
+        const res = await request.get(c.url, { headers: { referer: url }, timeout: 120_000 }).catch(() => null);
+        const vct = res?.headers()["content-type"] ?? "";
+        if (!res?.ok() || !(vct.startsWith("video/") || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(c.url))) continue;
+        await progress(`Converting video ${i}/${candidates.length}`);
+        const ext = vct.includes("webm") || /\.webm(\?|$)/i.test(c.url) ? "webm" : vct.includes("quicktime") ? "mov" : "mp4";
+        created.push(
+          await createVideoItem(await res.body(), ext, {
+            sourceId,
+            platform: p.platform ?? "unknown",
+            fidelity: p.fidelity ?? "inspiration",
+            type: p.videoType ?? "upload",
+            title: c.alt || cleanTitle(pageTitle) || null,
+            pageUrl: url,
+            position: i,
+          }),
+        );
+        continue;
+      }
       const buf = await downloadBest(request, c.url, url);
       if (!buf) continue;
+      if (await isAnimated(buf)) {
+        await progress(`Converting animation ${i}/${candidates.length}`);
+        created.push(
+          await createVideoItem(buf, "gif", {
+            sourceId,
+            platform: p.platform ?? "unknown",
+            fidelity: p.fidelity ?? "inspiration",
+            type: p.videoType ?? "upload",
+            title: c.alt || cleanTitle(pageTitle) || null,
+            pageUrl: url,
+            position: i,
+          }),
+        );
+        continue;
+      }
       const info = await imageInfo(buf).catch(() => null);
       if (!info || Math.max(info.width, info.height) < MIN_SIDE) continue;
       const dup = await findDuplicate(buf);
@@ -153,6 +190,19 @@ function collectCandidates(): Candidate[] {
     });
     const url = (picBest as { url: string } | null)?.url ?? ss?.url ?? img.currentSrc ?? img.src;
     add(url, img.naturalWidth, img.naturalHeight, img.alt || "", rendered);
+  }
+  // Videos (shots on Dribbble and Behance, product demos): direct files only, not streams.
+  for (const v of Array.from(document.querySelectorAll("video"))) {
+    const r = v.getBoundingClientRect();
+    if (r.width < 120 || r.height < 120) continue;
+    const src = [v.currentSrc, v.src, ...Array.from(v.querySelectorAll("source")).map((s) => s.src)].find((u) => u && !u.startsWith("blob:"));
+    if (!src) continue;
+    try {
+      const u = new URL(src, location.href).href;
+      if (!out.has(u)) out.set(u, { url: u, video: true, width: v.videoWidth, height: v.videoHeight, alt: v.getAttribute("aria-label") || v.title || "", rendered: r.width * r.height });
+    } catch {
+      /* ignore */
+    }
   }
   const og =
     document.querySelector('meta[property="og:image"]')?.getAttribute("content") ??

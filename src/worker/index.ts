@@ -26,7 +26,7 @@ import { enrichItem } from "./enrich.js";
 import { importImage } from "./import-image.js";
 import { createVideoItem, isVideoKey } from "./import-video.js";
 import { createItemFromImage, detectScale, findDuplicate } from "./pipeline.js";
-import { imageInfo } from "./image.js";
+import { imageInfo, isAnimated } from "./image.js";
 
 export async function runJob(job: Job): Promise<Record<string, unknown>> {
   const progress = (msg: string) => setProgress(job.id, msg);
@@ -48,29 +48,49 @@ export async function runJob(job: Job): Promise<Record<string, unknown>> {
   }
 }
 
+/** Joins a file that was uploaded in parts, then removes the parts. */
+async function joinParts(p: ProcessUploadPayload): Promise<Buffer> {
+  const storage = getStorage();
+  const keys = Array.from({ length: p.parts! }, (_, i) => `uploads/parts/${p.upload}/${i}`);
+  const chunks: Buffer[] = [];
+  for (const key of keys) {
+    const part = await storage.get(key);
+    if (!part) throw new Error(`Upload part not found: ${key}`);
+    chunks.push(part.body);
+  }
+  const body = Buffer.concat(chunks);
+  await Promise.all(keys.map((k) => storage.delete(k).catch(() => {})));
+  return body;
+}
+
 async function processUpload(p: ProcessUploadPayload) {
   const storage = getStorage();
-  const file = await storage.get(p.key);
+  const file = p.upload && p.parts ? { body: await joinParts(p) } : await storage.get(p.key);
   if (!file) throw new Error("Uploaded file not found: " + p.key);
+  const remove = () => storage.delete(p.key).catch(() => {});
   const addToFlow = async (itemId: string) => {
     if (!p.flowId) return;
     const db = await getDb();
     await db.insert(flowSteps).values({ flowId: p.flowId, itemId, position: p.position ?? 0 }).onConflictDoNothing();
   };
-  if (isVideoKey(p.key)) {
-    const id = await createVideoItem(file.body, p.key.split(".").pop()!.toLowerCase(), {
+  // Videos, and animated GIFs (UI animations are often shared as GIFs), become video items.
+  const ext = p.key.split(".").pop()!.toLowerCase();
+  if (isVideoKey(p.key) || (ext === "gif" && (await isAnimated(file.body)))) {
+    const id = await createVideoItem(file.body, ext, {
       sourceId: p.sourceId,
       platform: p.platform,
       fidelity: p.fidelity,
-      title: p.filename.replace(/\.[a-z0-9]+$/i, ""),
+      type: p.videoType ?? "upload",
+      title: p.title ?? p.filename.replace(/\.[a-z0-9]+$/i, ""),
+      pageUrl: p.pageUrl,
     });
-    await storage.delete(p.key);
+    await remove();
     await addToFlow(id);
     return { itemId: id };
   }
   const dup = await findDuplicate(file.body);
   if (dup) {
-    await storage.delete(p.key);
+    await remove();
     await addToFlow(dup);
     return { duplicateOf: dup };
   }
@@ -85,7 +105,7 @@ async function processUpload(p: ProcessUploadPayload) {
     pageUrl: p.pageUrl,
     status: "pending",
   });
-  await storage.delete(p.key);
+  await remove();
   await addToFlow(id);
   await enqueue("enrich", { itemId: id });
   return { itemId: id };

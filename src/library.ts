@@ -432,6 +432,9 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
     SELECT 'kind', i.kind, count(*)::int FROM items i
       WHERE i.duplicate_of IS NULL AND ${itemCond} GROUP BY i.kind
     UNION ALL
+    SELECT 'interaction', i.type, count(*)::int FROM items i
+      WHERE i.kind = 'video' AND i.type IS NOT NULL AND ${itemCond} GROUP BY i.type
+    UNION ALL
     SELECT 'review', 'needs-review', count(*)::int FROM items i
       WHERE i.kind = 'screen' AND (i.classification->>'needsReview')::boolean = true AND ${itemCond}`);
   const out: Record<string, Record<string, number>> = {
@@ -445,6 +448,7 @@ export async function facets(p: { platform?: string | string[]; sourceId?: strin
     design: {},
     review: {},
     kind: {},
+    interaction: {},
   };
   for (const r of rowsOf(res)) if (r.value) out[r.facet][r.value] = Number(r.n);
   return out;

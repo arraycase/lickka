@@ -82,7 +82,8 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
           entries={[
             { to: "/", label: "Design" },
             { to: "/sites", label: "Websites", match: (x) => x.startsWith("/sites") },
-            { to: "/videos", label: "Videos", isNew: true, match: (x) => x.startsWith("/videos") },
+            { to: "/interactions", label: "UI Interactions", isNew: true, match: (x) => x.startsWith("/interactions") },
+            { to: "/videos", label: "Videos", match: (x) => x.startsWith("/videos") },
             { to: "/illustrations", label: "Illustrations", match: (x) => x.startsWith("/illustrations") },
             { to: "/apps/ios", label: "iOS Apps", match: detailOf("ios") },
             { to: "/apps/android", label: "Android Apps", match: detailOf("android") },

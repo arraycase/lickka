@@ -4,7 +4,7 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } fr
 import { getToken, setToken } from "./api";
 import { useAuth } from "./auth";
 import { SignInScreen } from "./components/SignIn";
-import { AddDialog } from "./components/AddDialog";
+import { AddDialog, type Tab } from "./components/AddDialog";
 import { GlobalDrop } from "./components/GlobalDrop";
 import { ItemModal } from "./components/ItemModal";
 import { SearchPalette } from "./components/SearchPalette";
@@ -41,10 +41,14 @@ function Library() {
   const [needsToken, setNeedsToken] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [addTab, setAddTab] = useState<Tab | undefined>();
 
   useEffect(() => {
     const onAuth = () => setNeedsToken(true);
-    const onAdd = () => setAddOpen(true);
+    const onAdd = (e: Event) => {
+      setAddTab((e as CustomEvent<{ tab?: Tab } | undefined>).detail?.tab);
+      setAddOpen(true);
+    };
     const onSearch = () => setSearchOpen(true);
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -86,7 +90,7 @@ function Library() {
           </main>
           <ItemModal />
           <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
-          <AddDialog open={addOpen} onClose={() => setAddOpen(false)} />
+          <AddDialog open={addOpen} onClose={() => setAddOpen(false)} initialTab={addTab} />
           <GlobalDrop />
           <TokenDialog open={needsToken} onDone={() => (setNeedsToken(false), location.reload())} />
           <ToastHost />
@@ -162,6 +166,7 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <DesignPage /> },
       { path: "/videos", element: <DesignPage mode="videos" /> },
+      { path: "/interactions", element: <DesignPage mode="interactions" /> },
       { path: "/illustrations", element: <DesignPage mode="illustrations" /> },
       { path: "/apps", element: <Navigate to="/apps/ios" replace /> },
       { path: "/apps/:platform", element: <Browse section="apps" /> },
