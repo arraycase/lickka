@@ -1,7 +1,9 @@
 /**
  * Recordings of a captured website, at each viewport it was captured at:
  *
- * - a scroll-through: a smooth top-to-bottom scroll of the page, saved as a "video" item;
+ * - a page load: the page appearing from blank, with its intro animation, saved as a "video" item;
+ * - a scroll-through: a smooth top-to-bottom scroll of a freshly loaded page (so scroll-reveal
+ *   animations play on camera), saved as a "video" item;
  * - how each section works: the page is recorded while every section is brought into view and its
  *   controls are tried (hover on desktop, tabs, accordions, carousel arrows). Each section gets
  *   its own clip, cut from that recording.
@@ -33,6 +35,9 @@ export interface RecordResult {
   sectionClips: number;
 }
 
+/** How long we film the page appearing, at most (intro animations rarely run longer). */
+const PAGE_LOAD_SECONDS = 7;
+
 export async function recordWebsite(
   p: RecordWebsitePayload,
   progress: (msg: string) => Promise<void> = async () => {},
@@ -60,22 +65,34 @@ export async function recordWebsite(
     const context = await newContext(vp, (p.colorScheme ?? "light") as "light" | "dark", p.url, { dir, size });
     await context.addInitScript({ content: CURSOR_SCRIPT(vp !== "desktop") });
 
-    let marks: { scroll: [number, number]; sections: Array<{ id: string; start: number; end: number; did: string[]; crop: { y: number; h: number } }> } | null = null;
+    let marks: { load: [number, number]; scroll: [number, number]; sections: Array<{ id: string; start: number; end: number; did: string[]; crop: { y: number; h: number } }> } | null = null;
     let videoPath: string | null = null;
     try {
-      await progress(`Recording ${vp}: loading`);
+      const url = screen.pageUrl ?? p.url;
+      // 1. Warm-up tab: scroll the page once so lazy images are in the browser cache, then close it.
+      // The recording below is a fresh load, so scroll-reveal animations haven't fired yet.
+      await progress(`Recording ${vp}: preparing`);
+      const warm = await context.newPage();
+      await warm.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => {});
+      await warm.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => {});
+      await autoScroll(warm, 30_000).catch(() => {});
+      await warm.close();
+
+      await progress(`Recording ${vp}: page load`);
       const page = await context.newPage();
       const born = Date.now();
       // Pages a click opens in a new tab are closed straight away.
       context.on("page", (other) => void (other !== page && other.close().catch(() => {})));
       const at = () => (Date.now() - born) / 1000;
-      await page.goto(screen.pageUrl ?? p.url, { waitUntil: "domcontentloaded", timeout: 60_000 });
-      await page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => {});
+      const loadStart = at();
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
+      // Let the intro animation finish.
+      await page.waitForTimeout(Math.max(1500, (PAGE_LOAD_SECONDS - (at() - loadStart)) * 1000));
+      const loadEnd = Math.min(at(), loadStart + PAGE_LOAD_SECONDS + 4);
       await dismissOverlays(page);
-      // Load lazy images first (cut from the video), then start from the top.
-      await autoScroll(page, 30_000);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.waitForTimeout(900);
+      await page.waitForTimeout(600);
 
       await progress(`Recording ${vp}: scroll-through`);
       const scrollStart = at();
@@ -88,10 +105,12 @@ export async function recordWebsite(
       const list = sections.slice(0, MAX_SECTIONS);
       for (const [i, s] of list.entries()) {
         await progress(`Recording ${vp}: section ${i + 1} of ${list.length}`);
-        const r = await recordSection(page, s.bbox, vp !== "desktop", at).catch(() => null);
+        // The first section below the nav is the hero: sweep the pointer over it for cursor effects.
+        const sweep = vp === "desktop" && i === list.findIndex((x) => x.type !== "navigation" && x.bbox.h > 200);
+        const r = await recordSection(page, s.bbox, vp !== "desktop", at, sweep).catch(() => null);
         if (r) done.push({ id: s.id, ...r });
       }
-      marks = { scroll: [scrollStart, scrollEnd], sections: done };
+      marks = { load: [loadStart, loadEnd], scroll: [scrollStart, scrollEnd], sections: done };
       const video = page.video();
       await page.close();
       videoPath = video ? await video.path() : null;
@@ -107,37 +126,38 @@ export async function recordWebsite(
       await progress(`Saving ${vp} videos`);
       const storage = getStorage();
       const deviceTag = vp === "desktop" ? "desktop" : vp === "tablet" ? "tablet" : "mobile-web";
-      // Recording again replaces this page's earlier scroll-through.
-      const old = await db
-        .select({ id: items.id, videoKey: items.videoKey })
-        .from(items)
-        .where(and(eq(items.parentId, screen.id), eq(items.kind, "video"), eq(items.type, "scroll")));
-      for (const o of old) await deleteItem(o.id);
-      // 1. The scroll-through.
-      let scrollFile = videoPath;
-      let ext = "webm";
-      if (ffmpeg) {
-        scrollFile = path.join(dir, "scroll.mp4");
-        await toMp4(videoPath, scrollFile, { start: marks.scroll[0], end: marks.scroll[1], maxWidth: size.width, crf: 26 });
-        ext = "mp4";
-      }
-      const videoKey = `videos/${newId("vid")}.${ext}`;
-      await storage.put(videoKey, await fs.readFile(scrollFile), ext === "mp4" ? "video/mp4" : "video/webm");
-      const duration = ffmpeg ? (await probe(scrollFile)).duration : marks.scroll[1] - marks.scroll[0];
-      const poster = ffmpeg ? await frameAt(scrollFile, 0.3) : null;
-      const posterBuf = poster ?? (await firstScreenOf(screen.previewKey ?? screen.imageKey));
-      if (posterBuf) {
+      const saveClip = async (type: "scroll" | "page-load", range: [number, number], label: string) => {
+        // Recording again replaces this page's earlier clip of the same type.
+        const old = await db
+          .select({ id: items.id })
+          .from(items)
+          .where(and(eq(items.parentId, screen.id), eq(items.kind, "video"), eq(items.type, type)));
+        for (const o of old) await deleteItem(o.id);
+        let file = videoPath!;
+        let ext = "webm";
+        if (ffmpeg) {
+          file = path.join(dir, `${type}.mp4`);
+          await toMp4(videoPath!, file, { start: range[0], end: range[1], maxWidth: size.width, crf: 26 });
+          ext = "mp4";
+        } else if (type !== "scroll") return; // without ffmpeg we can't cut, so only the whole recording is kept
+        const videoKey = `videos/${newId("vid")}.${ext}`;
+        await storage.put(videoKey, await fs.readFile(file), ext === "mp4" ? "video/mp4" : "video/webm");
+        const duration = ffmpeg ? (await probe(file)).duration : range[1] - range[0];
+        // The page-load poster is its last frame (the settled page), the scroll-through's its first.
+        const poster = ffmpeg ? await frameAt(file, type === "page-load" ? Math.max(0, duration - 0.3) : 0.3) : null;
+        const posterBuf = poster ?? (await firstScreenOf(screen.previewKey ?? screen.imageKey));
+        if (!posterBuf) return;
         const videoId = await createItemFromImage(posterBuf, {
           kind: "video",
-          type: "scroll",
+          type,
           parentId: screen.id,
           sourceId: screen.sourceId,
           captureId: screen.captureId,
           platform: screen.platform,
           fidelity: screen.fidelity,
           designType: "website",
-          title: `${screen.title ?? "Page"} · scroll-through`,
-          tags: [deviceTag, "scroll", ...(p.colorScheme ? [p.colorScheme] : [])],
+          title: `${screen.title ?? "Page"} · ${label}`,
+          tags: [deviceTag, type, ...(type === "scroll" ? ["scroll-reveal"] : ["intro-animation"]), ...(p.colorScheme ? [p.colorScheme] : [])],
           scale: 1,
           pageUrl: screen.pageUrl,
           textContent: screen.textContent,
@@ -151,7 +171,9 @@ export async function recordWebsite(
           if (embedding) await db.update(items).set({ embedding }).where(eq(items.id, videoId));
         }
         await refreshSearchText(videoId);
-      }
+      };
+      await saveClip("page-load", marks.load, "page load");
+      await saveClip("scroll", marks.scroll, "scroll-through");
 
       // 2. One clip per section, cut from the same recording.
       if (ffmpeg) {
@@ -223,7 +245,7 @@ async function smoothScroll(page: Page, to: number | "bottom", opts: { maxSecond
 type Control = { x: number; y: number; w: number; h: number; kind: "tab" | "toggle" | "carousel" | "hover"; label: string; index: number };
 
 /** Brings one section into view and tries its controls. Returns its time range in the recording. */
-async function recordSection(page: Page, box: Bbox, touch: boolean, at: () => number) {
+async function recordSection(page: Page, box: Bbox, touch: boolean, at: () => number, sweep = false) {
   const vh = page.viewportSize()?.height ?? 900;
   const vw = page.viewportSize()?.width ?? 1440;
   // Short sections are centred; tall ones start at their top.
@@ -249,6 +271,18 @@ async function recordSection(page: Page, box: Bbox, touch: boolean, at: () => nu
     return true;
   };
 
+  if (sweep && !touch) {
+    // A slow figure-of-eight across the section, for cursor-follow and parallax effects.
+    const cy = crop.y + crop.h / 2;
+    const ry = Math.min(crop.h / 3, 220);
+    await page.mouse.move(vw * 0.15, cy, { steps: 4 });
+    for (let t = 0; t <= 1; t += 0.04) {
+      const a = t * Math.PI * 2;
+      await page.mouse.move(vw / 2 + Math.sin(a) * vw * 0.35, cy + Math.sin(a * 2) * ry, { steps: 3 });
+      await page.waitForTimeout(40);
+    }
+    did.push("cursor: sweep");
+  }
   if (!touch) {
     for (const c of controls.filter((c) => c.kind === "hover").slice(0, 4)) {
       if (Date.now() > deadline) break;

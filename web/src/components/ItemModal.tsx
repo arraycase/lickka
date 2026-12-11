@@ -150,7 +150,9 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
     item.kind === "video"
       ? item.type === "scroll"
         ? "Scroll-through"
-        : "Video"
+        : item.type === "page-load"
+          ? "Page load"
+          : "Video"
       : item.kind === "screen"
         ? label(item.designType ?? (item.platform === "web" ? "website" : "app-screen"))
         : `${item.kind === "section" ? "Section" : "Element"} · ${label(item.type) || "—"}`;
@@ -172,7 +174,7 @@ function ModalBody({ id, highlight, nav }: { id: string; highlight: string | nul
     ...(visualStyles.length ? ([["Style", <StackList items={visualStyles.map(label)} />]] as Array<[string, React.ReactNode]>) : []),
     ...(item.designType && item.kind === "screen" ? ([["Type", label(item.designType)]] as Array<[string, React.ReactNode]>) : []),
     ...(interaction?.did?.length
-      ? ([["Interaction", <StackList items={[...new Set(interaction.did.map((d) => ({ hover: "Hover effect", tab: "Tabs", open: "Accordion", next: "Carousel" })[d.split(":")[0]] ?? d))]} />]] as Array<[string, React.ReactNode]>)
+      ? ([["Interaction", <StackList items={[...new Set(interaction.did.map((d) => ({ hover: "Hover effect", tab: "Tabs", open: "Accordion", next: "Carousel", cursor: "Cursor effect" })[d.split(":")[0]] ?? d))]} />]] as Array<[string, React.ReactNode]>)
       : []),
     ...(item.duration ? ([["Duration", clock(item.duration)]] as Array<[string, React.ReactNode]>) : []),
     ...(ptW && ptH ? ([["Size", `${Math.round(ptW)} × ${Math.round(ptH)}${item.scale !== 1 ? ` @${item.scale}x` : ""}`]] as Array<[string, React.ReactNode]>) : []),

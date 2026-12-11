@@ -23,6 +23,7 @@ const DESIGN_GROUPS: Group[] = [
 
 const VIDEO_GROUPS: Group[] = [
   { key: "all", label: "All", video: true },
+  { key: "page-load", label: "Page loads", kind: "video", type: "page-load" },
   { key: "scroll", label: "Scroll-throughs", kind: "video", type: "scroll" },
   { key: "sections", label: "Section interactions", kind: "section", video: true },
   { key: "uploads", label: "Uploaded", kind: "video", type: "upload" },
@@ -40,7 +41,7 @@ const ILLUSTRATION_GROUPS: Group[] = [
 
 const COPY = {
   design: { title: "Design", subtitle: "Everything you saved: sites, apps, images and videos.", groups: DESIGN_GROUPS },
-  videos: { title: "Videos", subtitle: "Scroll-throughs, section interactions and clips you uploaded.", groups: VIDEO_GROUPS },
+  videos: { title: "Videos", subtitle: "Page loads, scroll-throughs, section interactions and clips you uploaded.", groups: VIDEO_GROUPS },
   illustrations: { title: "Illustrations", subtitle: "Illustrations, 3D, posters and icons.", groups: ILLUSTRATION_GROUPS },
 };
 
