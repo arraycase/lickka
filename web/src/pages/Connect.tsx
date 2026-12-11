@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { AccessTokens } from "../components/AccessTokens";
 import { CodeBlock } from "../components/ui";
 import { useApi } from "../hooks";
 import type { Project } from "../api";
@@ -27,9 +28,10 @@ export default function ConnectPage() {
         <p className="text-grey mt-1 text-[13px] leading-relaxed">
           The library is an MCP server at <code className="glass-well rounded-md px-1.5 py-0.5 text-ink">{url}</code>. Claude and other agents can
           search it, look at the screens, read exact specs and save references.
-          {auth ? " It requires your API token." : " No token is required in local mode."}
+          {auth ? " It needs an access token: make one below." : " No token is required in local mode."}
         </p>
       </div>
+      <AccessTokens />
       <section className="space-y-3">
         <h2 className="text-[17px] font-semibold">Claude Code</h2>
         <CodeBlock code={`claude mcp add --transport http design-library ${url}${header}`} />
@@ -38,14 +40,14 @@ export default function ConnectPage() {
         <h2 className="text-[17px] font-semibold">Other clients (JSON)</h2>
         <CodeBlock
           code={JSON.stringify(
-            { mcpServers: { "design-library": { type: "http", url, ...(auth ? { headers: { Authorization: "Bearer <API_TOKEN>" } } : {}) } } },
+            { mcpServers: { "design-library": { type: "http", url, ...(auth ? { headers: { Authorization: "Bearer <YOUR_TOKEN>" } } : {}) } } },
             null,
             2,
           )}
         />
         {auth && (
           <p className="text-[13px] text-muted">
-            Clients that can’t send headers can use <code className="glass-well rounded px-1">{url}?token=&lt;API_TOKEN&gt;</code>.
+            Clients that can’t send headers can use <code className="glass-well rounded px-1">{url}?token=&lt;YOUR_TOKEN&gt;</code>.
           </p>
         )}
       </section>

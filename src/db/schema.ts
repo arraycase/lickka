@@ -258,6 +258,26 @@ export const jobs = pgTable(
   (t) => [index("jobs_status_idx").on(t.status, t.createdAt)],
 );
 
+/**
+ * Personal access tokens, made by a signed-in Google user for the browser extension, MCP clients
+ * or scripts. Only a SHA-256 hash is kept; the token itself is shown once, when it is made.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** First characters, so people can tell their tokens apart. */
+    prefix: text("prefix").notNull(),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [index("api_tokens_email_idx").on(t.email)],
+);
+
 export type Source = typeof sources.$inferSelect;
 export type Capture = typeof captures.$inferSelect;
 export type Item = typeof items.$inferSelect;

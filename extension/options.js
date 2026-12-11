@@ -6,6 +6,12 @@ $("server").value = s.server;
 $("token").value = s.token;
 $("hover").checked = s.hoverButton;
 
+$("tokens-link").addEventListener("click", (e) => {
+  e.preventDefault();
+  const server = $("server").value.trim() || DEFAULT_SERVER;
+  chrome.tabs.create({ url: server.replace(/\/+$/, "") + "/connect" });
+});
+
 $("hover").addEventListener("change", () => chrome.storage.local.set({ hoverButton: $("hover").checked }));
 
 $("form").addEventListener("submit", async (e) => {

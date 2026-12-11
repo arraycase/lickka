@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { config } from "../config.js";
+import { dbTokenStore, hashToken, looksLikePersonalToken, type TokenStore } from "./tokens.js";
 
 /** Google's public keys for Firebase Authentication ID tokens. Cached and rotated by jose. */
 const FIREBASE_KEYS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -53,17 +54,29 @@ export function authInfo() {
   };
 }
 
-export type AuthResult = { ok: true; user?: SignedInUser } | { ok: false; status: 401 | 403; error: string };
+/** How the caller proved who they are: Google sign-in, a personal token, the shared API token, or nothing (open mode). */
+export type AuthVia = "google" | "personal-token" | "api-token" | "open";
+export type AuthResult = { ok: true; via: AuthVia; user?: SignedInUser } | { ok: false; status: 401 | 403; error: string };
 
-/** Checks a bearer credential: the API token, or a Google sign-in from an allowed email. */
-export async function authorize(token: string, keys?: JWTVerifyGetKey): Promise<AuthResult> {
+/**
+ * Checks a bearer credential: the shared API token, a Google sign-in from an allowed email,
+ * or a personal token made by an allowed Google user (it stops working if they leave the list).
+ */
+export async function authorize(token: string, keys?: JWTVerifyGetKey, tokens: TokenStore = dbTokenStore): Promise<AuthResult> {
   const { apiToken } = config.server;
-  if (!apiToken && !googleSignInEnabled()) return { ok: true };
-  if (apiToken && token === apiToken) return { ok: true };
+  if (!apiToken && !googleSignInEnabled()) return { ok: true, via: "open" };
+  if (apiToken && token === apiToken) return { ok: true, via: "api-token" };
+  if (googleSignInEnabled() && looksLikePersonalToken(token)) {
+    const found = await tokens.find(hashToken(token));
+    if (!found) return { ok: false, status: 401, error: "This access token is not valid or was revoked" };
+    if (!isAllowedEmail(found.email)) return { ok: false, status: 403, error: `${found.email} is no longer allowed to use this library` };
+    await tokens.touch(found.id).catch(() => {});
+    return { ok: true, via: "personal-token", user: { uid: found.email, email: found.email } };
+  }
   if (googleSignInEnabled()) {
     const user = await verifyFirebaseIdToken(token, config.auth.firebase.projectId, keys);
     if (user) {
-      if (isAllowedEmail(user.email)) return { ok: true, user };
+      if (isAllowedEmail(user.email)) return { ok: true, via: "google", user };
       return { ok: false, status: 403, error: `${user.email} is not allowed to use this library` };
     }
   }

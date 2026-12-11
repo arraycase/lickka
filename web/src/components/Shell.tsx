@@ -101,7 +101,7 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
           title="Agents"
           onNavigate={onNavigate}
           entries={[
-            { to: "/connect", label: "Connect (MCP)" },
+            { to: "/connect", label: "Connect & tokens" },
             { to: "/activity", label: running ? `Activity · ${running} running` : "Activity" },
           ]}
         />

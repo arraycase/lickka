@@ -27,7 +27,8 @@ import { getDb } from "../db/client.js";
 import { items, sources } from "../db/schema.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createMcpServer, type McpDeps } from "./mcp.js";
-import { authInfo, authorize } from "./auth.js";
+import { authInfo, authorize, type AuthResult } from "./auth.js";
+import { createToken, dbTokenStore, type TokenStore } from "./tokens.js";
 import type { JWTVerifyGetKey } from "jose";
 import {
   addCollectionToProject,
@@ -58,6 +59,8 @@ import { queueCaptures, type CaptureRequest } from "../captures.js";
 export interface AppDeps extends McpDeps {
   /** Signing keys for Google sign-in tokens (tests pass local keys; default: Google's). */
   authKeys?: JWTVerifyGetKey;
+  /** Where personal access tokens are kept (tests use memory). */
+  tokens?: TokenStore;
 }
 
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
@@ -66,7 +69,8 @@ const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i;
 
 export function createApp(deps: AppDeps = {}) {
-  const app = new Hono();
+  const app = new Hono<{ Variables: { auth: AuthResult } }>();
+  const tokens = deps.tokens ?? dbTokenStore;
 
   app.use("*", cors({ origin: "*", allowHeaders: ["*"], exposeHeaders: ["mcp-session-id"] }));
 
@@ -82,8 +86,9 @@ export function createApp(deps: AppDeps = {}) {
     if (PUBLIC_PATHS.has(c.req.path)) return next();
     const header = c.req.header("authorization") ?? "";
     const token = header.replace(/^Bearer\s+/i, "") || c.req.query("token") || "";
-    const result = await authorize(token, deps.authKeys);
+    const result = await authorize(token, deps.authKeys, tokens);
     if (!result.ok) return c.json({ error: result.error }, result.status);
+    c.set("auth", result);
     return next();
   };
   app.use("/api/*", guarded);
@@ -97,6 +102,35 @@ export function createApp(deps: AppDeps = {}) {
   app.get("/api/health", (c) => c.json({ ok: true, auth: authInfo().mode !== "none" }));
   app.get("/api/auth", (c) => c.json(authInfo()));
   app.get("/api/stats", async (c) => c.json(await stats()));
+
+  /* -------------------------------------------------------- personal access tokens */
+  // Only someone signed in with Google manages tokens, and only their own. A token can't make
+  // more tokens, so a leaked one can be revoked without it having spawned others.
+  const tokenOwner = (c: { get: (k: "auth") => AuthResult }) => {
+    const a = c.get("auth");
+    return a?.ok && a.via === "google" && a.user ? a.user.email : null;
+  };
+  const needsGoogle = { error: "Sign in with Google in the app to manage access tokens" };
+  app.get("/api/tokens", async (c) => {
+    const email = tokenOwner(c);
+    if (!email) return c.json(needsGoogle, 403);
+    return c.json({ email, tokens: await tokens.list(email) });
+  });
+  app.post("/api/tokens", async (c) => {
+    const email = tokenOwner(c);
+    if (!email) return c.json(needsGoogle, 403);
+    const body = (await c.req.json().catch(() => ({}))) as { name?: string };
+    try {
+      return c.json(await createToken(tokens, email, String(body.name ?? "")), 201);
+    } catch (e) {
+      return c.json({ error: (e as Error).message }, 400);
+    }
+  });
+  app.delete("/api/tokens/:id", async (c) => {
+    const email = tokenOwner(c);
+    if (!email) return c.json(needsGoogle, 403);
+    return (await tokens.revoke(c.req.param("id"), email)) ? c.json({ ok: true }) : c.json({ error: "Token not found" }, 404);
+  });
   app.get("/api/taxonomy", (c) =>
     c.json({
       platforms: taxonomy.PLATFORMS,

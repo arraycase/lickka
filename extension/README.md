@@ -14,7 +14,9 @@ Saved images are grouped by site (everything from `dribbble.com` sits together),
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked** and select this `extension` folder.
-3. The settings page opens. Enter the library address (`https://lickka.netlify.app`) and the access token (the server's `API_TOKEN`), then choose **Save and test**.
+3. The settings page opens. Enter the library address (`https://lickka.netlify.app`) and an access token, then choose **Save and test**.
+
+To get a token, sign in to the library with Google, open **Connect & tokens** in the sidebar and choose **Create token**. Copy it straight away: it's shown only once. You can revoke it there at any time. The server's shared `API_TOKEN` also works.
 
 It works in Chrome, Edge, Brave, Arc and other Chromium browsers. To update it after a change, press the reload icon on its card in `chrome://extensions`.
 
