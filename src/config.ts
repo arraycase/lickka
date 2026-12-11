@@ -32,6 +32,25 @@ export const config = {
     apiToken: env.API_TOKEN ?? "",
   },
 
+  /**
+   * "Sign in with Google" through Firebase Authentication. On when FIREBASE_PROJECT_ID is set:
+   * the web app then signs people in with Google, and only ALLOWED_EMAILS get in.
+   * API_TOKEN keeps working alongside it, for MCP clients and scripts.
+   */
+  auth: {
+    firebase: {
+      projectId: env.FIREBASE_PROJECT_ID ?? "",
+      apiKey: env.FIREBASE_API_KEY ?? "",
+      authDomain: env.FIREBASE_AUTH_DOMAIN || (env.FIREBASE_PROJECT_ID ? `${env.FIREBASE_PROJECT_ID}.firebaseapp.com` : ""),
+      appId: env.FIREBASE_APP_ID ?? "",
+    },
+    /** Comma-separated emails (or "@example.com" for a whole domain). Empty = nobody. */
+    allowedEmails: (env.ALLOWED_EMAILS ?? "")
+      .split(/[\s,]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  },
+
   claude: {
     apiKey: env.ANTHROPIC_API_KEY ?? "",
     model: env.CLAUDE_MODEL ?? "claude-opus-5-5",

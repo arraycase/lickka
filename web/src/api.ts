@@ -1,3 +1,5 @@
+import { authHeader, markDenied } from "./auth";
+
 export type Kind = "screen" | "section" | "component" | "video";
 
 export interface Swatch {
@@ -264,13 +266,18 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("authorization", `Bearer ${token}`);
+  const authorization = await authHeader(getToken());
+  if (authorization) headers.set("authorization", authorization);
   if (init.body && !(init.body instanceof FormData)) headers.set("content-type", "application/json");
   const res = await fetch(path, { ...init, headers });
   if (res.status === 401) {
     window.dispatchEvent(new Event("auth-required"));
     throw new ApiError(401, "Unauthorized");
+  }
+  if (res.status === 403) {
+    const message = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Not allowed";
+    markDenied(message);
+    throw new ApiError(403, message);
   }
   if (!res.ok) throw new ApiError(res.status, (await res.text()) || res.statusText);
   return res.json() as Promise<T>;

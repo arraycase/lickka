@@ -27,6 +27,8 @@ import { getDb } from "../db/client.js";
 import { items, sources } from "../db/schema.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createMcpServer, type McpDeps } from "./mcp.js";
+import { authInfo, authorize } from "./auth.js";
+import type { JWTVerifyGetKey } from "jose";
 import {
   addCollectionToProject,
   createProject,
@@ -53,7 +55,10 @@ import {
 } from "../library.js";
 import { queueCaptures, type CaptureRequest } from "../captures.js";
 
-export interface AppDeps extends McpDeps {}
+export interface AppDeps extends McpDeps {
+  /** Signing keys for Google sign-in tokens (tests pass local keys; default: Google's). */
+  authKeys?: JWTVerifyGetKey;
+}
 
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 400 * 1024 * 1024;
@@ -71,11 +76,14 @@ export function createApp(deps: AppDeps = {}) {
     await next();
   });
 
+  // Public: the web app needs these before anyone has signed in.
+  const PUBLIC_PATHS = new Set(["/api/health", "/api/auth"]);
   const guarded = async (c: any, next: () => Promise<void>) => {
-    if (!config.server.apiToken) return next();
+    if (PUBLIC_PATHS.has(c.req.path)) return next();
     const header = c.req.header("authorization") ?? "";
-    const token = header.replace(/^Bearer\s+/i, "") || c.req.query("token");
-    if (token !== config.server.apiToken) return c.json({ error: "unauthorized" }, 401);
+    const token = header.replace(/^Bearer\s+/i, "") || c.req.query("token") || "";
+    const result = await authorize(token, deps.authKeys);
+    if (!result.ok) return c.json({ error: result.error }, result.status);
     return next();
   };
   app.use("/api/*", guarded);
@@ -86,7 +94,8 @@ export function createApp(deps: AppDeps = {}) {
   const projectIdOf = async (ref?: string) => (ref ? ((await resolveProject(ref))?.id ?? "prj_none") : undefined);
 
   /* ------------------------------------------------------------ meta */
-  app.get("/api/health", (c) => c.json({ ok: true, auth: Boolean(config.server.apiToken) }));
+  app.get("/api/health", (c) => c.json({ ok: true, auth: authInfo().mode !== "none" }));
+  app.get("/api/auth", (c) => c.json(authInfo()));
   app.get("/api/stats", async (c) => c.json(await stats()));
   app.get("/api/taxonomy", (c) =>
     c.json({

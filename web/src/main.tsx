@@ -1,7 +1,9 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
-import { setToken } from "./api";
+import { getToken, setToken } from "./api";
+import { useAuth } from "./auth";
+import { SignInScreen } from "./components/SignIn";
 import { AddDialog } from "./components/AddDialog";
 import { GlobalDrop } from "./components/GlobalDrop";
 import { ItemModal } from "./components/ItemModal";
@@ -20,7 +22,22 @@ import FlowPage from "./pages/FlowPage";
 import ProjectsPage, { ProjectPage } from "./pages/Projects";
 import { TaxonomyProvider } from "./taxonomy";
 
+/** Shows the sign-in screen in Google mode until an allowed account (or a saved API token) is there. */
 function Layout() {
+  const auth = useAuth();
+  const [tokenOpen, setTokenOpen] = useState(false);
+  if (auth.status === "loading") return <div className="min-h-screen" />;
+  if (auth.mode === "google" && (!auth.user || auth.denied) && !getToken())
+    return (
+      <>
+        <SignInScreen auth={auth} onUseToken={() => setTokenOpen(true)} />
+        <TokenDialog open={tokenOpen} onDone={() => location.reload()} onCancel={() => setTokenOpen(false)} />
+      </>
+    );
+  return <Library />;
+}
+
+function Library() {
   const [needsToken, setNeedsToken] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -73,10 +90,10 @@ function Layout() {
   );
 }
 
-function TokenDialog({ open, onDone }: { open: boolean; onDone: () => void }) {
+function TokenDialog({ open, onDone, onCancel }: { open: boolean; onDone: () => void; onCancel?: () => void }) {
   const [value, setValue] = useState("");
   return (
-    <Dialog open={open} onClose={() => {}} width={420}>
+    <Dialog open={open} onClose={onCancel ?? (() => {})} width={420}>
       <form
         className="space-y-4 p-7"
         onSubmit={(e) => {

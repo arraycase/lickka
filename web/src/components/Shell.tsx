@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import type { Facets, Job } from "../api";
+import { signOut, useAuth } from "../auth";
 import { useApi } from "../hooks";
 import { ActivityIcon, CloseIcon, PlusIcon, SearchIcon } from "./icons";
 import { cx } from "./ui";
@@ -55,6 +56,7 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
   const { data: facets } = useApi<Facets>("/api/facets");
   const { data: active } = useApi<Job[]>("/api/jobs?status=queued,running&limit=50", { pollMs: 3000 });
   const running = active?.length ?? 0;
+  const { user } = useAuth();
   const p = facets?.platform ?? {};
   const k = facets?.kind ?? {};
   const total = (k.screen ?? 0) + (k.video ?? 0) + (k.section ?? 0) + (k.component ?? 0);
@@ -112,7 +114,18 @@ export function Sidebar({ onNavigate, className }: { onNavigate?: () => void; cl
           {total.toLocaleString()} references from {(p.web ?? 0) + (p.ios ?? 0) + (p.android ?? 0) + (p.unknown ?? 0) > 0 ? "your captures and uploads" : "nothing yet"}
           {k.video ? `, including ${k.video} video${k.video === 1 ? "" : "s"}` : ""}.
         </p>
-        <div className="text-faint mt-6 flex items-center justify-between pb-4 text-[13px]">
+        {user && (
+          <div className="mt-6 flex items-center gap-2 text-[13px]">
+            {user.photo && <img src={user.photo} alt="" referrerPolicy="no-referrer" className="h-5 w-5 rounded-full" />}
+            <span className="text-grey min-w-0 flex-1 truncate" title={user.email}>
+              {user.email}
+            </span>
+            <button onClick={() => void signOut()} className="text-grey shrink-0 hover:text-ink">
+              Sign out
+            </button>
+          </div>
+        )}
+        <div className={cx("text-faint flex items-center justify-between pb-4 text-[13px]", user ? "mt-3" : "mt-6")}>
           <span>© {new Date().getFullYear()}</span>
           <span className="flex gap-3">
             <button onClick={open.search} className="text-grey hover:text-ink">
